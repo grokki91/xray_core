@@ -183,7 +183,7 @@ sequenceDiagram
 | Память разовой команды | ≤ 20 МБ RSS | пик `add` 17,7–18,0 МБ, `update --check` 16,5, `diag` 12,4–13,2, `status` 11,7–11,8, `backup` и `logs` ≤ 5,0 (опрос `VmHWM`, нижняя оценка) |
 | Размер бинарника `xm` | ≤ 15 МБ | выпуск (`-trimpath -s -w`) 8,7 МБ; сборка CI 12,8 МБ |
 | Данные `xm` на диске (снимки, история, кэш) | ≤ 100 МБ, с ротацией | 30,5 МБ после сценария L4 (две версии Xray в кэше, снимки) |
-| Сторонние Go-зависимости | 0 в MVP; каждая — через [реестр](../dev/dependencies.md) |
+| Сторонние Go-зависимости | 1, через [реестр](../dev/dependencies.md) | 1 — `rsc.io/qr` ([ADR-0028](../adr/0028-qr-library-and-selftest-address.md)) |
 
 Целевая машина: Ubuntu Server, 1 vCPU, 2 ГБ RAM, 20 ГБ SSD, x86_64. Уровни поддержки ОС —
 [compatibility.md](../compatibility.md).
