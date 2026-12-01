@@ -66,9 +66,9 @@ func readDocClients(t *testing.T) []docRow {
 	return rows
 }
 
-var versionRe = regexp.MustCompile(`v\d+\.\d+\.\d+`)
+var versionRe = regexp.MustCompile(`v?\d+\.\d+\.\d+`)
 
-// versions — номера вида vN.N.N в тексте.
+// versions — номера вида N.N.N (с «v» или без) в тексте.
 func versions(s string) []string { return versionRe.FindAllString(s, -1) }
 
 // verdict — «да» или «нет» в начале ячейки «Подключение по REALITY».
@@ -130,6 +130,20 @@ func TestTableMatchesCompatibilityDoc(t *testing.T) {
 			t.Errorf("клиента %q из данных нет в docs/compatibility.md §3", name)
 		}
 	}
+}
+
+// Hiddify 5.x подключается не всеми выпусками (5.5.5 не подключился на устройстве, 2026-12-01):
+// xm status называет проверенную версию, а не «подключится» без условий.
+func TestHiddify5ConditionNamesCheckedVersion(t *testing.T) {
+	for _, r := range Clients(PresetRealityXHTTP, "26.11.9") {
+		if r.Client == "hiddify-5" {
+			if !r.Works || !strings.Contains(r.Condition, "не ниже 5.9.15") {
+				t.Fatalf("hiddify-5: работает=%v, условие %q, нужно «не ниже 5.9.15»", r.Works, r.Condition)
+			}
+			return
+		}
+	}
+	t.Fatal("строки hiddify-5 нет")
 }
 
 func TestTableRowsComplete(t *testing.T) {

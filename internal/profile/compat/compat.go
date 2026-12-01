@@ -60,8 +60,9 @@ func table() []ClientSupport {
 		{
 			Client: "hiddify-5", Name: "Hiddify 5.x", Core: "форк sing-box",
 			Preset: PresetRealityXHTTP, Works: true,
-			Checked: "2026-11-23",
-			Source:  "на устройстве: 5.2.1 (Android), по QR, сервер Xray v26.11.9, 2026-11-23; предшественник, 2026-11-06; последний стабильный — v5.5.5, 5.9.x — предварительные (2026-11-17)",
+			Condition: "версия Hiddify не ниже 5.9.15 (проверено на устройстве)",
+			Checked:   "2026-12-01",
+			Source:    "на устройстве: 5.9.15, по QR и ссылке IPv4, сервер Xray v26.11.9, 2026-12-01; 5.5.5 — не подключился, причина не установлена; последний стабильный — v5.9.15 (2026-12-01)",
 		},
 		{
 			Client: "hiddify-4", Name: "Hiddify 4.x", Core: "форк sing-box 1.13",
