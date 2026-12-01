@@ -24,6 +24,7 @@ type localCase struct {
 	oomN    int
 	synced  bool
 	routes  platform.Families
+	target  func(context.Context) ([]string, error)
 }
 
 type routesNet struct{ f platform.Families }
@@ -75,6 +76,7 @@ func healthyLocal() localCase {
 		mem:         [2]int64{1 << 20, 2 << 20},
 		synced:      true,
 		routes:      platform.Families{IPv4: true, IPv6: true},
+		target:      func(context.Context) ([]string, error) { return nil, nil },
 	}
 }
 
@@ -98,6 +100,7 @@ func (c localCase) run(t *testing.T) Report {
 		Firewall: func(context.Context, int) (string, string, error) {
 			return c.fw, "ufw", c.fwErr
 		},
+		Target: c.target,
 	})
 	if err != nil {
 		t.Fatalf("NewLocal: %v", err)
@@ -111,7 +114,7 @@ func (c localCase) run(t *testing.T) Report {
 
 func TestLocalHealthy(t *testing.T) {
 	r := healthyLocal().run(t)
-	if r.Health != HealthOK || r.Summary.OK != 19 {
+	if r.Health != HealthOK || r.Summary.OK != 20 {
 		t.Fatalf("health %s, summary %+v", r.Health, r.Summary)
 	}
 }
@@ -152,6 +155,12 @@ func TestLocalCatalog(t *testing.T) {
 		{"фаервол запрещает", func(c *localCase) { c.fw = FirewallDenied }, CheckFirewall, StatusFail, HealthDown},
 		{"фаервол не определён", func(c *localCase) { c.fw = FirewallUnknown }, CheckFirewall, StatusSkip, HealthOK},
 		{"фаервол не прочитан", func(c *localCase) { c.fwErr = errors.New("x") }, CheckFirewall, StatusError, HealthOK},
+		{"цель REALITY не годна", func(c *localCase) {
+			c.target = func(context.Context) ([]string, error) { return []string{"x25519mlkem768"}, nil }
+		}, CheckTarget, StatusFail, HealthDown},
+		{"цель REALITY не проверена", func(c *localCase) {
+			c.target = func(context.Context) ([]string, error) { return nil, errors.New("x") }
+		}, CheckTarget, StatusError, HealthOK},
 		{"диск < 10 %", func(c *localCase) { c.usage = platform.DiskUsage{Avail: 1 << 30, Total: 20 << 30} }, CheckDisk, StatusFail, HealthDegraded},
 		{"диск < 500 МБ", func(c *localCase) { c.usage = platform.DiskUsage{Avail: 400 << 20, Total: 1 << 30} }, CheckDisk, StatusFail, HealthDegraded},
 		{"диск ровно 10 %", func(c *localCase) { c.usage = platform.DiskUsage{Avail: 2 << 30, Total: 20 << 30} }, CheckDisk, StatusOK, HealthOK},
@@ -200,5 +209,13 @@ func TestEgressSecondNodeOnlyOnFailure(t *testing.T) {
 	c.run(t)
 	if len(c.egress.tried) != 3 || c.egress.tried[1] != egressNodes[false][1] {
 		t.Fatalf("узлы при неудаче первого: %v", c.egress.tried)
+	}
+}
+
+// Цель REALITY — последней: её срок не отнимает бюджет прогона у локальных проверок (§5).
+func TestLocalTargetLast(t *testing.T) {
+	r := healthyLocal().run(t)
+	if last := r.Observations[len(r.Observations)-1]; last.Check != CheckTarget {
+		t.Fatalf("последняя проверка %s", last.Check)
 	}
 }

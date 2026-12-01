@@ -85,3 +85,4 @@ govulncheck, staticcheck, shellcheck подключены 2026-11-15; [release.y
 | `1.1.1.1` | `dns` | DoH по умолчанию: `https://1.1.1.1/dns-query` в разделе `dns` конфигурации Xray | 2026-11-23, ответ владельца |
 | `dns.quad9.net` | `dns` | DoH по умолчанию: `https://dns.quad9.net/dns-query` — второй независимый оператор | 2026-11-23, ответ владельца |
 | кандидаты цели REALITY (9 имён, порт 443) | `network` | проверка цели при установке без `--sni`: одно соединение TLS на кандидата; список — [compatibility.md](../compatibility.md) | 2026-11-23, [ADR-0035](../adr/0035-reality-target-candidates.md) |
+| цель REALITY из состояния (кандидат или домен `--sni` владельца, порт 443) | `network` через `diag` | `tls.target` при каждом `xm diag`: одно соединение TLS и `HEAD /` к цели, на которую сервер уже ходит при каждом рукопожатии REALITY | 2026-12-01, ответ владельца |

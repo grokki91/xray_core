@@ -1,7 +1,10 @@
 package app
 
 import (
+	"crypto/tls"
+	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path"
 	"strings"
@@ -124,4 +127,40 @@ func TestDiagnoseHost(t *testing.T) {
 	if r.Health != "degraded" {
 		t.Errorf("health %s, нужно degraded", r.Health)
 	}
+}
+
+// Цель REALITY из состояния проверяется каждым прогоном: стала негодной — tls.target fail с
+// именами критериев (без текста причин), вердикт down (найдено приёмкой L5 v0.0.4, 2026-11-30).
+func TestDiagnoseRealityTarget(t *testing.T) {
+	s := installed(t)
+	env, err := s.app.Diagnose(ctx(t), DiagOptions{Only: "tls"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := observation(t, env.Data.(contract.DiagReport), diag.CheckTarget); o.Status != "ok" {
+		t.Fatalf("годная цель: %+v", o)
+	}
+	s.f.SetTLS("example.com", platform.TLSInfo{Version: tls.VersionTLS13, ALPN: "h2", Curve: tls.X25519,
+		Addr: netip.MustParseAddr("198.51.100.20"), Status: 200}, nil)
+	env, err = s.app.Diagnose(ctx(t), DiagOptions{Only: "tls"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := env.Data.(contract.DiagReport)
+	o := observation(t, r, diag.CheckTarget)
+	got, _ := json.Marshal(o.Value)
+	if o.Status != "fail" || string(got) != `["x25519mlkem768"]` || r.Health != "down" {
+		t.Fatalf("негодная цель: %+v, value %s, health %s", o, got, r.Health)
+	}
+}
+
+func observation(t *testing.T, r contract.DiagReport, check string) contract.DiagObservation {
+	t.Helper()
+	for _, o := range r.Observations {
+		if o.Check == check {
+			return o
+		}
+	}
+	t.Fatalf("нет наблюдения %s: %+v", check, r.Observations)
+	return contract.DiagObservation{}
 }
