@@ -44,6 +44,19 @@ owner_only() {
   exit 2
 }
 draft_is() { jq -e --argjson v "$1" '.tool_input.draft == $v' <<<"$input" >/dev/null; }
+# Создание PR через REST: ровно одно `gh api [-X POST] repos/O/R/pulls`, ровно один `-F draft=true`,
+# без --input, другого метода и graphql; тело — только «## Что сделано», без подписи (ADR-0018).
+api_pr_create() {
+  local c=$1 h
+  [[ $c =~ ^gh[[:space:]]+api[[:space:]]+(-X[[:space:]]+POST[[:space:]]+)?repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls[[:space:]] ]] || return 1
+  [[ $(grep -oE 'pulls|PullRequest|graphql' <<<"$c" | wc -l) -eq 1 ]] || return 1
+  [[ $(grep -oE 'draft=' <<<"$c" | wc -l) -eq 1 && $c =~ [[:space:]]-F[[:space:]]+draft=true([[:space:]]|$) ]] || return 1
+  [[ ${c#gh api -X POST } =~ (^|[[:space:]])(-X|--method|--input) ]] && return 1
+  grep -qiE 'Generated (with|by) \[?Claude|claude\.ai/code' <<<"$c" && return 1
+  h=$(grep -oE "(^|body=['\"])#+[^'\"]*" <<<"$c" | sed -E "s/^body=['\"]//") || true
+  [[ -z $h ]] || ! grep -qvxF '## Что сделано' <<<"$h"
+}
+api_pr=
 case $tool in
   mcp__github__merge_pull_request | mcp__github__enable_pr_auto_merge) owner_only "слияние PR" ;;
   mcp__github__create_pull_request) draft_is true || owner_only "PR не черновиком" ;;
@@ -72,8 +85,12 @@ case $tool in
       owner_only "перевод PR в ready"
     [[ $cmd =~ ${gh}pr[[:space:]]+create([[:space:]]|$) && ! $cmd =~ [[:space:]](--draft|-d)([[:space:]]|$) ]] &&
       owner_only "PR не черновиком"
-    [[ $cmd =~ ${gh}api[[:space:]] && $cmd =~ (pulls|PullRequest) && ! $cmd =~ -X[[:space:]]*GET ]] &&
-      owner_only "изменение PR через gh api"
+    # gh api с pulls: чтение (-X GET) или создание черновика REST-запросом — без GraphQL и
+    # GitHub MCP другого пути создать PR нет. Проверка по сырой команде: кавычки аргументы не прячут.
+    if [[ $cmd =~ ${gh}api[[:space:]] && $cmd_raw =~ (pulls|PullRequest) && ! $cmd =~ -X[[:space:]]*GET ]]; then
+      api_pr_create "$cmd_raw" || owner_only "изменение PR через gh api (можно только создать черновик)"
+      api_pr=1
+    fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"
     # Переход в команде меняет дерево коммита незаметно для хука: дерево задаётся `git -C ПУТЬ`.
     cd_re='(^|[;&|(][[:space:]]*)(cd|pushd)([[:space:]]|$)'
@@ -90,7 +107,7 @@ case $tool in
   Bash)
     text=$(jq -r '.tool_input.command // empty' <<<"$input")
     re='(^|[^[:alnum:]_.-])(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push)|gh[[:space:]]+(pr|issue|release)[[:space:]]+(create|edit|comment))([[:space:]]|$)'
-    [[ $text =~ $re ]] || exit 0
+    [[ $text =~ $re || -n $api_pr ]] || exit 0
     ;;
   mcp__github__create_* | mcp__github__update_* | mcp__github__push_files | mcp__github__add_* | \
     mcp__github__issue_write | mcp__github__sub_issue_write | mcp__github__pull_request_review_write)
