@@ -44,6 +44,26 @@ owner_only() {
   exit 2
 }
 draft_is() { jq -e --argjson v "$1" '.tool_input.draft == $v' <<<"$input" >/dev/null; }
+# gh api и PR. Команда целиком совпадает с одной из двух форм, иначе отказ (ADR-0018):
+# - создание черновика — строго такая строка; заголовок и тело — литералы в одинарных кавычках
+#   (внутри нет `'`, поэтому из них не выйти), draft=true стоит на своём месте;
+# - чтение — один вызов `gh api -X GET …` без управляющих символов оболочки вне кавычек и без
+#   второго метода или --input.
+api_pr_create() {
+  local re="^gh api repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls -f title='[^']*' -f head=[A-Za-z0-9._/-]+ -f base=[A-Za-z0-9._/-]+ -F draft=true -f body='([^']*)'$"
+  [[ $1 =~ $re ]] || return 1
+  local body=${BASH_REMATCH[1]}
+  grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
+  ! grep -E '^#' <<<"$body" | grep -qvxF '## Что сделано'
+}
+api_pr_get() {
+  local bare ctl=$'[;&|<>()`$\\\\"\n]' meth='(^|[^[:alnum:]_-])-[[:alpha:]]*X|--method|--input'
+  bare=$(sed -E "s/'[^']*'//g" <<<"$1")
+  [[ $bare == "gh api -X GET "* && ! $bare =~ $ctl ]] || return 1
+  # Второй метод ищется и в кавычках: '-XPUT' в кавычках — тот же аргумент для gh.
+  ! [[ ${1#gh api -X GET } =~ $meth || $1 =~ =@ ]]
+}
+api_pr=
 case $tool in
   mcp__github__merge_pull_request | mcp__github__enable_pr_auto_merge) owner_only "слияние PR" ;;
   mcp__github__create_pull_request) draft_is true || owner_only "PR не черновиком" ;;
@@ -72,8 +92,23 @@ case $tool in
       owner_only "перевод PR в ready"
     [[ $cmd =~ ${gh}pr[[:space:]]+create([[:space:]]|$) && ! $cmd =~ [[:space:]](--draft|-d)([[:space:]]|$) ]] &&
       owner_only "PR не черновиком"
-    [[ $cmd =~ ${gh}api[[:space:]] && $cmd =~ (pulls|PullRequest) && ! $cmd =~ -X[[:space:]]*GET ]] &&
-      owner_only "изменение PR через gh api"
+    # Любое упоминание gh рядом с pulls/PullRequest — в начале, после env, в bash -c, по пути —
+    # проверяется по белому списку; кавычки и склейка имени (pul''ls) не прячут адрес.
+    gh_any='(^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$)'
+    # Подстановка ($, `, \) вне кавычек собирает адрес на лету — такой вызов gh тоже по списку.
+    hidden=$(sed -E "s/'[^']*'//g" <<<"$cmd_raw")
+    # Шаблоны имён (? * [ {) и xargs тоже собирают адрес; issues — правка и комментарии PR,
+    # graphql — мутации, merges и git/refs — запись в ветки.
+    subst='[$`\\?*[{]|xargs'
+    words='pulls|PullRequest|issues|graphql|merges|git/refs|contents/'
+    if [[ ($cmd_raw =~ $gh_any || $cmd =~ $gh_any) &&
+      ($cmd_raw =~ $words || $cmd =~ $words || $hidden =~ $subst) ]]; then
+      if api_pr_create "$cmd_raw"; then
+        api_pr=1
+      elif ! api_pr_get "$cmd_raw"; then
+        owner_only "запись в PR через gh api (можно только создать черновик по форме из publish-guard.sh)"
+      fi
+    fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"
     # Переход в команде меняет дерево коммита незаметно для хука: дерево задаётся `git -C ПУТЬ`.
     cd_re='(^|[;&|(][[:space:]]*)(cd|pushd)([[:space:]]|$)'
@@ -90,7 +125,7 @@ case $tool in
   Bash)
     text=$(jq -r '.tool_input.command // empty' <<<"$input")
     re='(^|[^[:alnum:]_.-])(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(commit|push)|gh[[:space:]]+(pr|issue|release)[[:space:]]+(create|edit|comment))([[:space:]]|$)'
-    [[ $text =~ $re ]] || exit 0
+    [[ $text =~ $re || -n $api_pr ]] || exit 0
     ;;
   mcp__github__create_* | mcp__github__update_* | mcp__github__push_files | mcp__github__add_* | \
     mcp__github__issue_write | mcp__github__sub_issue_write | mcp__github__pull_request_review_write)
