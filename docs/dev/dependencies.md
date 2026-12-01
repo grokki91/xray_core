@@ -54,9 +54,9 @@ govulncheck, staticcheck, shellcheck подключены 2026-11-15; [release.y
 |---|---|---|
 | `proxy.golang.org`, `sum.golang.org` | `go` локально и в CI; `go run …@версия` в CI; `go` в шагах скрипта проверки у владельца | тулчейн версии из `go.mod`; модули govulncheck и staticcheck; проверка сумм |
 | `vuln.go.dev` | govulncheck | база уязвимостей Go |
-| `github.com` (релизы `gitleaks/gitleaks`, `koalaman/shellcheck`, `XTLS/Xray-core`; `actions/checkout`, `actions/attest-build-provenance`) | шаги CI, раннер; тесты L3 локально и в CI; скрипт проверки на реальной интеграции у владельца (репозиторий проекта) | бинарники сканеров; архивы Xray для стенда L3 ([ADR-0020](../adr/0020-l3-stand.md)); код действия; проверяемый коммит ([ADR-0021](../adr/0021-owner-integration-check.md)) |
-| `release-assets.githubusercontent.com` | шаги CI; тесты L3; установщик Git через `winget` у владельца | файлы релизов сканеров и Xray: на него перенаправляет `github.com` ([ADR-0016](../adr/0016-ci-and-tooling.md)) |
-| источники пакетов ОС: зеркала apt из `sources.list` VPS; источник `winget` Microsoft и адрес установщика из манифеста пакета | скрипт проверки на реальной интеграции у владельца | недостающие инструменты ([ADR-0021](../adr/0021-owner-integration-check.md)) |
+| `github.com` (релизы `gitleaks/gitleaks`, `koalaman/shellcheck`, `XTLS/Xray-core`; `actions/checkout`, `actions/attest-build-provenance`) | шаги CI, раннер; тесты L3 локально и в CI; скрипт проверки на реальной интеграции у владельца (репозиторий проекта); скрипт приёмки L5 на VPS владельца | бинарники сканеров; архивы Xray для стенда L3 ([ADR-0020](../adr/0020-l3-stand.md)); код действия; проверяемый коммит ([ADR-0021](../adr/0021-owner-integration-check.md)); тег последнего выпуска, загрузчик и `xm` выпуска-кандидата для приёмки ([testing.md](../testing.md) §7) |
+| `release-assets.githubusercontent.com` | шаги CI; тесты L3; установщик Git через `winget` у владельца; скрипт приёмки L5 | файлы релизов сканеров и Xray: на него перенаправляет `github.com` ([ADR-0016](../adr/0016-ci-and-tooling.md)) |
+| источники пакетов ОС: зеркала apt из `sources.list` VPS; источник `winget` Microsoft и адрес установщика из манифеста пакета | скрипт проверки на реальной интеграции у владельца; скрипт приёмки L5 (только `jq`, снимается при выходе) | недостающие инструменты ([ADR-0021](../adr/0021-owner-integration-check.md)) |
 
 ## 4. Локальные утилиты разработки
 
@@ -65,7 +65,7 @@ govulncheck, staticcheck, shellcheck подключены 2026-11-15; [release.y
 | Имя | Зачем | Согласовано |
 |---|---|---|
 | `bash`, `git`, `grep`, `sed`, `awk` | `scripts/check.sh`, `scripts/guard.sh`, хуки | принятием PR фазы 0 |
-| `jq` | разбор входа хуков Claude Code | принятием PR фазы 0 |
+| `jq` | разбор входа хуков Claude Code; клиент и разбор вывода в скрипте приёмки L5, сверка его клиента в `go test` | принятием PR фазы 0; L5 — 2026-12-01, ответ владельца |
 | `shellcheck` | проверка скрипта для VPS субагентом `integration-check`, если есть локально; обязательная — в CI (§3) | 2026-11-16, [ADR-0021](../adr/0021-owner-integration-check.md) |
 
 ## 5. Внешние адреса, к которым обращается `xm`
@@ -78,7 +78,7 @@ govulncheck, staticcheck, shellcheck подключены 2026-11-15; [release.y
 |---|---|---|---|
 | `api.github.com` | `update` | последний стабильный релиз `grokki91/xray_core` (`xm update --self`); последний стабильный релиз `XTLS/Xray-core` и релиз по тегу (верхняя граница проверенного диапазона, `--to`, [ADR-0043](../adr/0043-verified-range-and-update-check.md)) и хэши их файлов; с `XM_GITHUB_TOKEN` — с авторизацией | [ADR-0009](../adr/0009-update-source-and-verification.md), [ADR-0031](../adr/0031-github-api-token.md); [updates.md](../operations/updates.md) §1 |
 | `github.com` | `update` | архив релиза и `.dgst`; бинарник `xm` и `SHA256SUMS` релиза `grokki91/xray_core` (`xm update --self`, [ADR-0045](../adr/0045-self-update-via-staged-binary.md)) | [ADR-0009](../adr/0009-update-source-and-verification.md); [updates.md](../operations/updates.md) §1 |
-| `cp.cloudflare.com` | самопроверка (`reach.selftest`); цель сквозного теста L3 в CI | `GET /generate_204` через сервер; успех — 204 | 2026-11-17, ответ владельца; [ADR-0028](../adr/0028-qr-library-and-selftest-address.md); L3 — 2026-11-19, [ADR-0032](../adr/0032-selftest-client-and-l3-target.md) |
+| `cp.cloudflare.com` | самопроверка (`reach.selftest`); цель сквозного теста L3 в CI; клиент скрипта приёмки L5 | `GET /generate_204` через сервер; успех — 204 | 2026-11-17, ответ владельца; [ADR-0028](../adr/0028-qr-library-and-selftest-address.md); L3 — 2026-11-19, [ADR-0032](../adr/0032-selftest-client-and-l3-target.md) |
 | `release-assets.githubusercontent.com` | `update` | файлы релиза: на него перенаправляет `github.com` | [ADR-0009](../adr/0009-update-source-and-verification.md); [updates.md](../operations/updates.md) §1 |
 | `1.1.1.1`, `2606:4700:4700::1111` | `network` | внешний адрес за NAT: `GET /cdn-cgi/trace`, поле `ip`; запрос по адресу — семейство однозначно, DNS не нужен; `--address` переопределяет | 2026-11-23, ответ владельца |
 | `1.1.1.1:443`, `[2606:4700:4700::1111]:443`; при неудаче — `9.9.9.9:443`, `[2620:fe::fe]:443` | `diag` | `ipv4.egress`, `ipv6.egress`: одно TCP-соединение без данных, второй узел семейства — только если первый не ответил за 5 с | 2026-11-27, ответ владельца |

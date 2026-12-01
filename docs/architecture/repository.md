@@ -79,6 +79,7 @@ internal/
 web/                      статический интерфейс: HTML, CSS, JavaScript
 install.sh                загрузчик
 tests/system/             сценарии для чистой виртуальной машины
+tests/acceptance/         приёмка L5 на живом VPS одной командой
 ```
 
 ## 3. Правила зависимостей
