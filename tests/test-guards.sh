@@ -188,6 +188,7 @@ expect 2 "gh api: второй метод после GET" hook publish-guard "$(
 expect 2 "gh api: метод в кавычках после GET" hook publish-guard "$(bash_in "gh api -X GET repos/o/r/pulls/1/merge '-XPUT'")"
 expect 2 "gh api: внутри bash -c" hook publish-guard "$(bash_in "bash -c 'gh api -X PUT repos/o/r/pulls/1/merge'")"
 expect 2 "gh api: через env" hook publish-guard "$(bash_in 'env gh api -X PUT repos/o/r/pulls/1/merge')"
+# shellcheck disable=SC2016 # ${p} — текст команды для хука, раскрываться не должен
 expect 2 "gh api: адрес из переменной" hook publish-guard "$(bash_in 'p=pul; gh api -X PATCH repos/o/r/${p}ls/1')"
 expect 2 "gh api: адрес через xargs" hook publish-guard "$(bash_in "printf 'repos/o/r/pu%ss/1/merge' ll | xargs gh api -X PUT")"
 expect 2 "gh api: адрес шаблоном имени" hook publish-guard "$(bash_in 'gh api -X PUT repos/o/r/pul?s/1/merge')"
