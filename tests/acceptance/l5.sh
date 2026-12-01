@@ -2,7 +2,8 @@
 # Приёмка L5 (docs/testing.md §7) на живом VPS одной командой. Пункты 1 и 3–11 скрипт проверяет
 # сам; «клиент подключается» — клиентом Xray на этом же сервере через его публичный адрес
 # (решение владельца 2026-12-01). Пункт 2 — настоящие клиенты на устройствах владельца: скрипт
-# показывает ссылки и QR, ждёт ответов и стирает экран.
+# показывает ссылки и QR, ждёт ответов и стирает экран терминала (прокрутку tmux и screen и журнал
+# SSH-клиента скрипт не стирает).
 #
 # РАЗРУШАЕТ текущую установку xm: начинает с uninstall --purge — ключи и ссылки сменятся.
 #   sudo bash tests/acceptance/l5.sh --from vX.Y.Z --purge-current
@@ -16,7 +17,7 @@ export LC_ALL=C.UTF-8
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo=grokki91/xray_core
 xm=/usr/local/bin/xm
-probe=https://cp.cloudflare.com/generate_204 # тестовый адрес самопроверки (diagnostics.md §4)
+probe=http://cp.cloudflare.com/generate_204 # тестовый адрес самопроверки (diagnostics.md §4); через клиента — внутри VLESS
 manifest=(/usr/local/bin/xm /usr/local/lib/xm /etc/xm /usr/local/etc/xray /etc/systemd/system/xray.service /var/lib/xm /run/xm)
 
 usage() {
@@ -55,8 +56,9 @@ done
 
 box=$(mktemp -d) # вывод xm и конфигурация клиента: на экран не идут
 new_pkgs=()
-traffic_pid=''
+traffic_pid='' screen=0
 cleanup() {
+	((screen)) && printf '\033[3J\033[H\033[2J' >/dev/tty # ссылки и QR пункта 2, если выход посреди него
 	[[ -n $traffic_pid ]] && kill "$traffic_pid" 2>/dev/null
 	pkill -f "^$box/" 2>/dev/null
 	rm -rf -- "$box" "${export_file:-}"
@@ -124,32 +126,37 @@ xray_version() { "$xm" status --json 2>/dev/null | jq -r '.data.versions.xray' 2
 xm_version() { "$xm" version 2>/dev/null; }
 links() { grep -o 'vless://[^[:space:]]*' "$box/$1" | sort | sha256sum | cut -c1-16; } # отпечаток ссылок, не сами ссылки
 
-client() { # client UUID СЕМЕЙСТВО — запустить клиента Xray к публичному адресу семейства; порт SOCKS — на stdout
-	local host port
-	host=$(st ".server.addresses.ipv$2")
-	[[ -n $host && $host != null ]] || return 2
-	for _ in $(seq 20); do
-		port=$((20000 + RANDOM % 20000))
-		ss -ltnH "sport = :$port" | grep -q . || break
-	done
-	(umask 077 && jq --arg id "$1" --arg host "$host" --argjson socks "$port" -f "$here/client.jq" /etc/xm/state.json >"$box/client-$port.json") || return 3
-	cp /usr/local/lib/xm/core/current/xray "$box/xray-$port" 2>/dev/null || return 3
-	"$box/xray-$port" run -c "$box/client-$port.json" >/dev/null 2>&1 &
+client() { # client UUID СЕМЕЙСТВО — клиент Xray к публичному адресу семейства; на stdout «НОМЕР PID»
+	# Как у самопроверки (ADR-0032): HTTP-прокси на сокете 0600 в каталоге 0700 — чужим процессам
+	# клиент недоступен; UUID — через файл, адрес — из состояния: в аргументах процессов секретов нет.
+	local n=$BASHPID sock # client идёт в подстановке команды: номер — PID подоболочки, у каждого вызова свой
+	sock=$box/c$n.sock
+	(umask 077 && printf '%s\n' "$1" >"$box/id$n" &&
+		jq --rawfile id "$box/id$n" --arg fam "$2" --arg sock "$sock" -f "$here/client.jq" /etc/xm/state.json >"$box/client$n.json") 2>/dev/null || {
+		rm -f "$box/id$n"
+		[[ -n $(st ".server.addresses.ipv$2 // empty") ]] || return 2
+		return 3
+	}
+	rm -f "$box/id$n"
+	cp /usr/local/lib/xm/core/current/xray "$box/xray$n" 2>/dev/null || return 3
+	"$box/xray$n" run -c "$box/client$n.json" >/dev/null 2>&1 &
 	for _ in $(seq 50); do
-		ss -ltnH "sport = :$port" | grep -q . && break
+		[[ -S $sock ]] && break
 		sleep 0.1
 	done
-	echo "$port $!"
+	echo "$n $!"
+}
+get() { # get СОКЕТ — код ответа тестового адреса через клиента; запрос по HTTP с абсолютным адресом — прокси Xray
+	curl -s --noproxy '' --unix-socket "$1" --request-target "$probe" -o /dev/null -w '%{http_code}' -m 15 "$probe"
 }
 connect() { # connect UUID СЕМЕЙСТВО — 0: тестовый адрес ответил 204 через сервер; 1: нет; 2: нет адреса семейства; 3: клиент не собран
-	local c port pid got
+	local c n pid got
 	c=$(client "$1" "$2") || return $?
-	read -r port pid <<<"$c"
-	# --noproxy '': иначе адрес из NO_PROXY curl откроет напрямую, мимо клиента, и провал не виден
-	got=$(curl -s --noproxy '' -o /dev/null -w '%{http_code}' -m 15 --socks5-hostname "127.0.0.1:$port" "$probe")
+	read -r n pid <<<"$c"
+	got=$(get "$box/c$n.sock")
 	kill "$pid" 2>/dev/null
 	wait "$pid" 2>/dev/null
-	rm -f "$box/client-$port.json" "$box/xray-$port"
+	rm -f "$box/c$n.sock" "$box/client$n.json" "$box/xray$n"
 	[[ $got == 204 ]]
 }
 reach() { # reach UUID ИМЯ — клиент профиля подключается по IPv4 и IPv6
@@ -223,6 +230,8 @@ cand=${cand##*/}
 }
 os=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | tr -d '"')
 echo "env  кандидат $cand, прежний $from, ОС $os"
+# Напрямую — тем же HTTP, что через клиента: закрытый у хостера порт 80 остановит прогон здесь, а не
+# ложными провалами «не подключается» в каждом пункте.
 [[ $(curl -s -o /dev/null -w '%{http_code}' -m 15 "$probe") == 204 ]] || {
 	echo "l5: тестовый адрес недоступен с сервера напрямую — клиент на сервере ничего не докажет" >&2
 	exit 1
@@ -283,6 +292,7 @@ p2() { # настоящие клиенты владельца
 		echo "v2rayN — по ссылке IPv4, затем по ссылке IPv6; Hiddify — по первому QR (IPv4) и по второму (IPv6)."
 		echo
 	} >/dev/tty
+	screen=1
 	"$xm" show profile-1 >/dev/tty 2>&1
 	[[ -n $v6 ]] && "$xm" show profile-1 --address "$v6" >/dev/tty 2>&1
 	local q
@@ -290,6 +300,7 @@ p2() { # настоящие клиенты владельца
 		if ask "$q: подключился и открыл страницу?"; then ok "$q (ответ владельца)"; else bad "$q: не подключился (ответ владельца)"; fi
 	done
 	printf '\033[3J\033[H\033[2J' >/dev/tty
+	screen=0
 }
 p3() { # та же команда повторно
 	local before
@@ -395,9 +406,9 @@ p8() { # diag, diag --export
 	rm -f "$export_file"
 }
 p9() { # logs --since во время подключения, logs -f
-	local c port pid lp
-	if c=$(client "$id1" 4); then read -r port pid <<<"$c"; else bad "клиент для подключения не запущен"; fi
-	(for _ in $(seq 10); do curl -s --noproxy '' -o /dev/null -m 5 --socks5-hostname "127.0.0.1:${port:-1}" "$probe"; done) &
+	local c n='' pid lp
+	if c=$(client "$id1" 4); then read -r n pid <<<"$c"; else bad "клиент для подключения не запущен"; fi
+	(for _ in $(seq 10); do [[ -n $n ]] && get "$box/c$n.sock" >/dev/null; done) &
 	traffic_pid=$!
 	x logs9 logs --since 1h
 	code "logs --since 1h" 0 logs9
