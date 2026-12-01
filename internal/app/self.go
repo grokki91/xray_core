@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/grokki91/xray_core/internal/contract"
@@ -120,6 +121,8 @@ func (a *App) SelfApply(ctx context.Context, previous string) (res contract.Upda
 	if !update.ValidSelfVersion(previous) {
 		return contract.Update{}, fmt.Errorf("%w: --previous: версия xm недопустима", ErrInput)
 	}
+	// Выпуски по v0.0.5 включительно сообщают версию с «v» тега: в состоянии — один вид, без неё.
+	previous = strings.TrimPrefix(previous, "v")
 	ctx, cancel := context.WithTimeout(ctx, updateTimeout)
 	defer cancel()
 	if err := a.needRoot(); err != nil {

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 
 	"github.com/grokki91/xray_core/internal/app"
 	"github.com/grokki91/xray_core/internal/backup"
@@ -23,9 +24,13 @@ import (
 	"github.com/grokki91/xray_core/internal/update"
 )
 
-// version подставляется при сборке: -ldflags "-X main.version=<версия>". Пакетная переменная —
+// version подставляется при сборке: -ldflags "-X main.version=<тег>". Пакетная переменная —
 // единственный способ принять значение от компоновщика; после старта она не меняется.
 var version = "dev"
+
+// xmVersion — версия xm без «v» тега: в том же виде её даёт релиз (update.Release.Version), и
+// xm update --self сравнивает с ней версию нового бинарника.
+func xmVersion() string { return strings.TrimPrefix(version, "v") }
 
 // registry связывает app с редактором: app называет вид значения строкой и не знает пакета redact.
 type registry struct{ r *redact.Redactor }
@@ -62,11 +67,11 @@ func run(ctx context.Context) int {
 		Releases: update.NewGitHub(p, token),
 		Self:     update.NewSelf(p, token),
 		Checks:   update.NewChecks(p),
-		XM:       version,
+		XM:       xmVersion(),
 		Now:      p.Clock().Now,
 	})
 	return cli.Run(os.Args[1:], cli.Env{
-		Ctx: ctx, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: version, Clock: p.Clock(), App: a, Redact: reg.Text,
+		Ctx: ctx, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: xmVersion(), Clock: p.Clock(), App: a, Redact: reg.Text,
 	})
 }
 

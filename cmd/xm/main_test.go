@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,5 +39,32 @@ func TestGitHubTokenRedacted(t *testing.T) {
 	githubToken(env("a"), reg)
 	if got := reg.Text("a b a"); got != "a b a" {
 		t.Errorf("неверный токен зарегистрирован: %q", got)
+	}
+}
+
+// Бинарник, собранный как в release.yml (тег с «v» в -X main.version), сообщает ту же версию,
+// что релиз по тегу: иначе xm update --self старой версии отклоняет новый бинарник
+// (приёмка L5 кандидата v0.0.5, 2026-12-01).
+func TestReleaseBuildReportsReleaseVersion(t *testing.T) {
+	const tag = "v1.2.3"
+	bin := filepath.Join(t.TempDir(), "xm")
+	build := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.version="+tag, "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("сборка: %v\n%s", err, out)
+	}
+	out, err := exec.Command(bin, "version", "--json").Output()
+	if err != nil {
+		t.Fatalf("xm version --json: %v", err)
+	}
+	var doc struct {
+		Data struct {
+			XM string `json:"xm"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("разбор: %v\n%s", err, out)
+	}
+	if want := (update.Release{Tag: tag}).Version(); doc.Data.XM != want {
+		t.Fatalf("версия %q, релиз %q", doc.Data.XM, want)
 	}
 }
