@@ -185,6 +185,19 @@ func TestUpdateSelfNotNewerAndFlags(t *testing.T) {
 }
 
 // Недопустимая --previous — ошибка ввода до всякого изменения: бинарник не заменён.
+// Прежний xm сборки по v0.0.5 передаёт версию с «v»: в состояние она попадает без неё.
+func TestSelfApplyPreviousWithoutV(t *testing.T) {
+	s := selfReady(t)
+	res, err := s.app.SelfApply(ctx(t), "v0.0.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.app.s.Store.Load()
+	if err != nil || st.XM.Previous != "0.0.3" || res.Current != "0.0.3" {
+		t.Fatalf("состояние xm: %+v, итог: %+v, %v", st.XM, res, err)
+	}
+}
+
 func TestSelfApplyRejectsBadPrevious(t *testing.T) {
 	for _, prev := range []string{"", "../x", "0.1.0 x", "0.1.0\n", strings.Repeat("1", 65)} {
 		s := selfReady(t)
