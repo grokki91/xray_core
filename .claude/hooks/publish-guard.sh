@@ -61,7 +61,7 @@ api_pr_get() {
   bare=$(sed -E "s/'[^']*'//g" <<<"$1")
   [[ $bare == "gh api -X GET "* && ! $bare =~ $ctl ]] || return 1
   # Второй метод ищется и в кавычках: '-XPUT' в кавычках — тот же аргумент для gh.
-  ! [[ ${1#gh api -X GET } =~ $meth ]]
+  ! [[ ${1#gh api -X GET } =~ $meth || $1 =~ =@ ]]
 }
 api_pr=
 case $tool in
@@ -97,9 +97,12 @@ case $tool in
     gh_any='(^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$)'
     # Подстановка ($, `, \) вне кавычек собирает адрес на лету — такой вызов gh тоже по списку.
     hidden=$(sed -E "s/'[^']*'//g" <<<"$cmd_raw")
-    subst='[$`\\]'
+    # Шаблоны имён (? * [ {) и xargs тоже собирают адрес; issues — правка и комментарии PR,
+    # graphql — мутации, merges и git/refs — запись в ветки.
+    subst='[$`\\?*[{]|xargs'
+    words='pulls|PullRequest|issues|graphql|merges|git/refs|contents/'
     if [[ ($cmd_raw =~ $gh_any || $cmd =~ $gh_any) &&
-      ($cmd_raw =~ (pulls|PullRequest) || $cmd =~ (pulls|PullRequest) || $hidden =~ $subst) ]]; then
+      ($cmd_raw =~ $words || $cmd =~ $words || $hidden =~ $subst) ]]; then
       if api_pr_create "$cmd_raw"; then
         api_pr=1
       elif ! api_pr_get "$cmd_raw"; then
