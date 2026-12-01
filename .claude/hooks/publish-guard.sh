@@ -44,17 +44,24 @@ owner_only() {
   exit 2
 }
 draft_is() { jq -e --argjson v "$1" '.tool_input.draft == $v' <<<"$input" >/dev/null; }
-# Создание PR через REST: ровно одно `gh api [-X POST] repos/O/R/pulls`, ровно один `-F draft=true`,
-# без --input, другого метода и graphql; тело — только «## Что сделано», без подписи (ADR-0018).
+# gh api и PR. Команда целиком совпадает с одной из двух форм, иначе отказ (ADR-0018):
+# - создание черновика — строго такая строка; заголовок и тело — литералы в одинарных кавычках
+#   (внутри нет `'`, поэтому из них не выйти), draft=true стоит на своём месте;
+# - чтение — один вызов `gh api -X GET …` без управляющих символов оболочки вне кавычек и без
+#   второго метода или --input.
 api_pr_create() {
-  local c=$1 h
-  [[ $c =~ ^gh[[:space:]]+api[[:space:]]+(-X[[:space:]]+POST[[:space:]]+)?repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls[[:space:]] ]] || return 1
-  [[ $(grep -oE 'pulls|PullRequest|graphql' <<<"$c" | wc -l) -eq 1 ]] || return 1
-  [[ $(grep -oE 'draft=' <<<"$c" | wc -l) -eq 1 && $c =~ [[:space:]]-F[[:space:]]+draft=true([[:space:]]|$) ]] || return 1
-  [[ ${c#gh api -X POST } =~ (^|[[:space:]])(-X|--method|--input) ]] && return 1
-  grep -qiE 'Generated (with|by) \[?Claude|claude\.ai/code' <<<"$c" && return 1
-  h=$(grep -oE "(^|body=['\"])#+[^'\"]*" <<<"$c" | sed -E "s/^body=['\"]//") || true
-  [[ -z $h ]] || ! grep -qvxF '## Что сделано' <<<"$h"
+  local re="^gh api repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls -f title='[^']*' -f head=[A-Za-z0-9._/-]+ -f base=[A-Za-z0-9._/-]+ -F draft=true -f body='([^']*)'$"
+  [[ $1 =~ $re ]] || return 1
+  local body=${BASH_REMATCH[1]}
+  grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
+  ! grep -E '^#' <<<"$body" | grep -qvxF '## Что сделано'
+}
+api_pr_get() {
+  local bare ctl=$'[;&|<>()`$\\\\"\n]' meth='(^|[^[:alnum:]_-])-[[:alpha:]]*X|--method|--input'
+  bare=$(sed -E "s/'[^']*'//g" <<<"$1")
+  [[ $bare == "gh api -X GET "* && ! $bare =~ $ctl ]] || return 1
+  # Второй метод ищется и в кавычках: '-XPUT' в кавычках — тот же аргумент для gh.
+  ! [[ ${1#gh api -X GET } =~ $meth ]]
 }
 api_pr=
 case $tool in
@@ -85,11 +92,19 @@ case $tool in
       owner_only "перевод PR в ready"
     [[ $cmd =~ ${gh}pr[[:space:]]+create([[:space:]]|$) && ! $cmd =~ [[:space:]](--draft|-d)([[:space:]]|$) ]] &&
       owner_only "PR не черновиком"
-    # gh api с pulls: чтение (-X GET) или создание черновика REST-запросом — без GraphQL и
-    # GitHub MCP другого пути создать PR нет. Проверка по сырой команде: кавычки аргументы не прячут.
-    if [[ $cmd =~ ${gh}api[[:space:]] && $cmd_raw =~ (pulls|PullRequest) && ! $cmd =~ -X[[:space:]]*GET ]]; then
-      api_pr_create "$cmd_raw" || owner_only "изменение PR через gh api (можно только создать черновик)"
-      api_pr=1
+    # Любое упоминание gh рядом с pulls/PullRequest — в начале, после env, в bash -c, по пути —
+    # проверяется по белому списку; кавычки и склейка имени (pul''ls) не прячут адрес.
+    gh_any='(^|[^[:alnum:]_.-])gh([^[:alnum:]_.-]|$)'
+    # Подстановка ($, `, \) вне кавычек собирает адрес на лету — такой вызов gh тоже по списку.
+    hidden=$(sed -E "s/'[^']*'//g" <<<"$cmd_raw")
+    subst='[$`\\]'
+    if [[ ($cmd_raw =~ $gh_any || $cmd =~ $gh_any) &&
+      ($cmd_raw =~ (pulls|PullRequest) || $cmd =~ (pulls|PullRequest) || $hidden =~ $subst) ]]; then
+      if api_pr_create "$cmd_raw"; then
+        api_pr=1
+      elif ! api_pr_get "$cmd_raw"; then
+        owner_only "запись в PR через gh api (можно только создать черновик по форме из publish-guard.sh)"
+      fi
     fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"
     # Переход в команде меняет дерево коммита незаметно для хука: дерево задаётся `git -C ПУТЬ`.
