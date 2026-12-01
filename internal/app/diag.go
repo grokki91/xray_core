@@ -14,6 +14,7 @@ import (
 	"github.com/grokki91/xray_core/internal/contract"
 	"github.com/grokki91/xray_core/internal/core"
 	"github.com/grokki91/xray_core/internal/diag"
+	"github.com/grokki91/xray_core/internal/store"
 	"github.com/grokki91/xray_core/internal/update"
 )
 
@@ -60,7 +61,8 @@ func (a *App) Diagnose(ctx context.Context, o DiagOptions) (contract.Envelope, e
 	if err != nil {
 		return contract.Envelope{}, err
 	}
-	e, err := a.localEngine(st.Server.Port, st.Server.Addresses.IPv4 != "", st.Server.Addresses.IPv6 != "", func() (bool, error) { return a.s.Config.Drift(st) })
+	e, err := a.localEngine(st.Server.Port, st.Server.Addresses.IPv4 != "", st.Server.Addresses.IPv6 != "", realityHost(st),
+		func() (bool, error) { return a.s.Config.Drift(st) })
 	if err != nil {
 		return contract.Envelope{}, err
 	}
@@ -125,7 +127,7 @@ func (a *App) redactReport(now time.Time, rep contract.DiagReport) (contract.Env
 }
 
 // localEngine собирает каталог local из менеджеров (ADR-0030): порт и семейства — из состояния.
-func (a *App) localEngine(port int, v4, v6 bool, drift func() (bool, error)) (*diag.Engine, error) {
+func (a *App) localEngine(port int, v4, v6 bool, targetHost string, drift func() (bool, error)) (*diag.Engine, error) {
 	svc := a.s.Server.Service()
 	return diag.NewLocal(diag.LocalDeps{
 		ControlDeps: diag.ControlDeps{
@@ -163,6 +165,19 @@ func (a *App) localEngine(port int, v4, v6 bool, drift func() (bool, error)) (*d
 			fw, err := a.s.Network.Firewall(ctx, port)
 			return string(fw.State), fw.Source, err
 		},
+		Target: func(ctx context.Context) ([]string, error) {
+			r, err := a.s.Network.ProbeTarget(ctx, targetHost)
+			if err != nil {
+				return nil, err
+			}
+			failed := []string{}
+			for _, c := range r.Checks {
+				if !c.OK {
+					failed = append(failed, c.Name)
+				}
+			}
+			return failed, nil
+		},
 		Egress: a.s.Host.Net(),
 		Routes: a.s.Host.Net(),
 	})
@@ -194,4 +209,13 @@ func exportPath(p string) bool {
 		}
 	}
 	return false
+}
+
+// realityHost — имя цели REALITY первого входящего: Target вида host:443 (install.go).
+func realityHost(st store.State) string {
+	if len(st.Inbounds) == 0 {
+		return ""
+	}
+	host, _, _ := strings.Cut(st.Inbounds[0].Reality.Target, ":")
+	return host
 }

@@ -32,6 +32,9 @@ type LocalDeps struct {
 	// Firewall — пропускает ли локальный фаервол порт: FirewallAllowed, FirewallDenied или
 	// FirewallUnknown и откуда взято (ufw, iptables). Фаервол хостера с сервера не виден.
 	Firewall func(ctx context.Context, port int) (state, source string, err error)
+	// Target — проверка цели REALITY из состояния по критериям установки (network.ProbeTarget):
+	// имена непрошедших критериев; пусто — цель годна.
+	Target func(ctx context.Context) (failed []string, err error)
 	// Routes — по каким семействам есть маршрут по умолчанию.
 	Routes interface {
 		DefaultRoutes(ctx context.Context) (platform.Families, error)
@@ -59,6 +62,7 @@ const (
 	CheckRouteIPv6    = "ipv6.route"
 	CheckEgressIPv4   = "ipv4.egress"
 	CheckEgressIPv6   = "ipv6.egress"
+	CheckTarget       = "tls.target"
 )
 
 // Состояния порта в локальном фаерволе (как network.FirewallState).
@@ -86,14 +90,16 @@ func NewLocal(d LocalDeps) (*Engine, error) {
 	}
 	if d.Service == nil || d.Net == nil || d.Port == nil || d.Validate == nil ||
 		d.Version == nil || d.InRange == nil || d.Drift == nil ||
-		d.Families == nil || d.Served == nil || d.Egress == nil || d.Routes == nil || d.Firewall == nil ||
+		d.Families == nil || d.Served == nil || d.Egress == nil || d.Routes == nil || d.Firewall == nil || d.Target == nil ||
 		d.Disk == nil || d.Memory == nil || d.OOMKills == nil || d.ClockSynced == nil {
 		return nil, fmt.Errorf("%w: не все измерения каталога local заданы", ErrRegistry)
 	}
 	c := d.ControlDeps
 	checks := []Check{installed{d}, versionRange{d}, serviceActive{c}, restarts{c}, listen{c}, listenFamily{d, false}, listenFamily{d, true}, firewall{d},
 		configValid{c}, configDrift{d}, route{d, false}, route{d, true}, egress{d, false}, egress{d, true},
-		disk{d.HostDeps}, memory{d.HostDeps}, oom{d.HostDeps}, clock{d.HostDeps}}
+		disk{d.HostDeps}, memory{d.HostDeps}, oom{d.HostDeps}, clock{d.HostDeps},
+		// Цель — последней: её срок (до 10 с) не отнимает бюджет прогона у локальных проверок host.
+		target{d}}
 	ids := make([]string, len(checks))
 	for i, ch := range checks {
 		ids[i] = ch.ID()
@@ -334,6 +340,27 @@ func (c egress) Fact(Observation) Finding {
 		f.Impact = ImpactDown // без IPv4 наружу клиенты не достанут большую часть адресов
 	}
 	return f
+}
+
+type target struct{ d LocalDeps }
+
+func (target) ID() string         { return CheckTarget }
+func (target) Requires() []string { return nil }
+
+func (c target) Run(ctx context.Context) []Observation {
+	failed, err := c.d.Target(ctx)
+	if err != nil {
+		return errObs("reality.target", "не удалось проверить цель REALITY")
+	}
+	// В отчёт — только имена критериев: причины несут текст сетевых ошибок чужого узла.
+	return obs("reality.target", len(failed) == 0, failed,
+		"одно соединение с сервера в момент прогона: путь от клиента до сервера и перебои цели между прогонами не видны",
+		"критерии установки (TLS 1.3, h2, X25519MLKEM768, сертификат, публичный адрес, редирект корня); поведение цели под рукопожатием REALITY не проверяется")
+}
+
+func (target) Fact(Observation) Finding {
+	return Finding{Code: "tls.target.unfit", Title: "цель REALITY не проходит критерии: рукопожатия клиентов могут не проходить", Impact: ImpactDown,
+		Actions: []string{"повторить xm diag --only tls в разное время: цель бывает нестабильна", "провал повторяется и клиенты не подключаются — переустановка с другой целью (xm uninstall --purge, установка с --sni <домен из списка>): профили, ключи и ссылки клиентов будут новыми"}}
 }
 
 type firewall struct{ d LocalDeps }
