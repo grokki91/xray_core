@@ -48,7 +48,7 @@ func table() []ClientSupport {
 			Preset: PresetRealityXHTTP, Works: true,
 			Condition: "ядро Xray клиента не старше v25.7.26, отпечаток chrome",
 			Checked:   "2026-11-23",
-			Source:    "на устройстве: 7.25.6 (Windows), по ссылке, сервер Xray v26.11.9, 2026-11-23; версия ядра клиента не записана; предшественник, 2026-10-28",
+			Source:    "на устройстве: 7.25.6 (Windows 11, ядро Xray 26.3.27), по ссылке IPv4, сервер Xray v26.11.9, 2026-12-02; предшественник, 2026-10-28",
 		},
 		{
 			Client: "v2rayng", Name: "v2rayNG (Android)", Core: "Xray-core",
@@ -62,7 +62,7 @@ func table() []ClientSupport {
 			Preset: PresetRealityXHTTP, Works: true,
 			Condition: "версия Hiddify не ниже 5.9.15 (проверено на устройстве)",
 			Checked:   "2026-12-01",
-			Source:    "на устройстве: 5.9.15, по QR и ссылке IPv4, сервер Xray v26.11.9, 2026-12-01; 5.5.5 — не подключился, причина не установлена; последний стабильный — v5.9.15 (2026-12-01)",
+			Source:    "на устройстве: 5.9.15 (Windows 11), по QR и ссылке IPv4, сервер Xray v26.11.9, 2026-12-02; Android — подключился, версия клиента не записана; 5.5.5 — не подключился, причина не установлена; последний стабильный — v5.9.15 (2026-12-01)",
 		},
 		{
 			Client: "hiddify-4", Name: "Hiddify 4.x", Core: "форк sing-box 1.13",
