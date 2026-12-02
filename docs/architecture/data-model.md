@@ -123,7 +123,8 @@
 - `xm uninstall` делает снимок, останавливает службу, снимает юнит, бинарники Xray
   (`/usr/local/lib/xm`) и `xm`; `/etc/xm`, `/usr/local/etc/xray` и `/var/lib/xm` остаются.
   Повторная установка поверх сохранённого состояния пока не поддерживается: `xm install` видит
-  состояние и считает установку существующей.
+  состояние без Xray и отказывает с кодом 3 `preflight.uninstalled_state`, называя
+  `xm uninstall --purge`; состояние не трогает.
 - Правило UFW, поставленное `xm` (`firewall.ufw_rule`), `xm uninstall` снимает по метке
   ([ADR-0041](../adr/0041-ufw-rule-in-install-transaction.md)); чужое правило не трогает.
 - `xm uninstall --purge` после подтверждения вводом слова `purge` удаляет всё из таблицы §1 и
