@@ -118,3 +118,29 @@ func TestUninstallNotInstalled(t *testing.T) {
 		t.Fatalf("ждали ErrNotInstalled, получено %v", err)
 	}
 }
+
+// Установка после uninstall без --purge: состояние есть, Xray нет. Отказ с кодом и действием,
+// а не «уже установлен» с пустой версией (приёмка L5, 2026-12-02); состояние не тронуто.
+func TestInstallAfterUninstallWithoutPurge(t *testing.T) {
+	s := installedXM(t)
+	if err := s.app.Uninstall(ctx(t), false); err != nil {
+		t.Fatal(err)
+	}
+	before := s.snap(t)
+	_, err := s.app.Install(ctx(t), InstallOptions{})
+	var pe *PreflightError
+	if !errors.As(err, &pe) || len(pe.Issues) != 1 || pe.Issues[0].Code != CodeUninstalledState ||
+		!strings.Contains(pe.Issues[0].Message, "xm uninstall --purge") {
+		t.Fatalf("ошибка: %v", err)
+	}
+	if !before.equal(s.snap(t)) {
+		t.Fatal("отказ что-то изменил")
+	}
+	// Названное действие работает: --purge убирает остатки, установка проходит заново.
+	if err := s.app.Uninstall(ctx(t), true); err != nil {
+		t.Fatalf("uninstall --purge: %v", err)
+	}
+	if res, err := s.app.Install(ctx(t), okOpts); err != nil || res.Existing || res.Xray == "" {
+		t.Fatalf("установка после --purge: %+v %v", res, err)
+	}
+}

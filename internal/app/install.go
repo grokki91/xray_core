@@ -47,6 +47,10 @@ var (
 	ErrNotInstalled = errors.New("xm не установлен")
 )
 
+// CodeUninstalledState — состояние есть, а Xray нет: прежний xm uninstall без --purge.
+// Повторная установка поверх сохранённого состояния не поддерживается (data-model.md §6).
+const CodeUninstalledState = "preflight.uninstalled_state"
+
 // PreflightError — все найденные невыполненные предусловия сразу.
 type PreflightError struct{ Issues []server.Issue }
 
@@ -300,6 +304,14 @@ func (a *App) existing(ctx context.Context, st store.State, in installInput) (In
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("%w: "+format+"; установленное install не меняет", append([]any{ErrInput}, args...)...)
 	}
+	xray, err := a.s.Core.Current(ctx)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	if xray == "" {
+		return InstallResult{}, &PreflightError{Issues: []server.Issue{{Code: CodeUninstalledState,
+			Message: "найдено состояние удалённой установки (xm uninstall без --purge), Xray нет; повторная установка поверх него не поддерживается: удалить остатки — xm uninstall --purge, затем установить заново"}}}
+	}
 	ad := st.Server.Addresses
 	switch {
 	case in.sni != "" && !slices.Contains(st.Inbounds[0].Reality.ServerNames, in.sni):
@@ -310,10 +322,6 @@ func (a *App) existing(ctx context.Context, st store.State, in installInput) (In
 		return InstallResult{}, bad("--address отличается от установленных адресов")
 	case in.domain != "" && in.domain != ad.Domain:
 		return InstallResult{}, bad("--address отличается от установленного домена")
-	}
-	xray, err := a.s.Core.Current(ctx)
-	if err != nil {
-		return InstallResult{}, err
 	}
 	h, err := a.health(ctx, st.Server.Port)
 	if err != nil {
