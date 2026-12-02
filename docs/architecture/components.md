@@ -763,12 +763,12 @@ type App interface {
 ### api
 
 Локальный HTTP API для Web UI: `/api/v1`, разовый токен → сессия, проверка `Host` и `Origin`.
-Эндпоинты — [interfaces.md](interfaces.md) §3. После MVP.
+Эндпоинты — [interfaces.md](interfaces.md) §3. Фаза 6.
 
 ### webui
 
 Раздаёт встроенные статические файлы из `web/`. Логики нет. Требования к интерфейсу —
-[interfaces.md](interfaces.md) §4. После MVP.
+[interfaces.md](interfaces.md) §4. Фаза 6.
 
 ### bridge
 
