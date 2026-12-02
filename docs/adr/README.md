@@ -62,3 +62,4 @@
 | [0044](0044-journal-read-via-journalctl-stream.md) | Чтение журнала — `journalctl` через `platform.Stream` | Принято |
 | [0045](0045-self-update-via-staged-binary.md) | `xm update --self` — новый бинарник применяет себя сам | Принято |
 | [0046](0046-filtering-resistance-default.md) | Устойчивость к фильтрации — цель выбора по умолчанию, без гарантии | Принято |
+| [0047](0047-phase-issue-write.md) | Запись через `gh api` — только в issue фаз из таблицы плана | Принято |
