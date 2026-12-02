@@ -3,7 +3,8 @@
 # gh pr|issue|release, создание и правка PR, комментарии, запись файлов через GitHub — проходит
 # только при зелёном scripts/check.sh; текст вызова (сообщение коммита, тело PR) сканируется на
 # чувствительные данные. PR создаётся только черновиком; перевод в ready и слияние — только
-# владелец (ADR-0018). Отказ — код 2, причины в stderr. Без jq публикация не пропускается.
+# владелец (ADR-0018). Запись в issue через gh api — только фаз из docs/roadmap.md §1 (ADR-0047).
+# Отказ — код 2, причины в stderr. Без jq публикация не пропускается.
 input=$(cat)
 grep -qE 'git|gh[[:space:]]|mcp__github__' <<<"$input" || exit 0
 command -v jq >/dev/null 2>&1 || {
@@ -44,11 +45,14 @@ owner_only() {
   exit 2
 }
 draft_is() { jq -e --argjson v "$1" '.tool_input.draft == $v' <<<"$input" >/dev/null; }
-# gh api и PR. Команда целиком совпадает с одной из двух форм, иначе отказ (ADR-0018):
+# gh api и PR. Команда целиком совпадает с одной из трёх форм, иначе отказ (ADR-0018, ADR-0047):
 # - создание черновика — строго такая строка; заголовок и тело — литералы в одинарных кавычках
 #   (внутри нет `'`, поэтому из них не выйти), draft=true стоит на своём месте;
 # - чтение — один вызов `gh api -X GET …` без управляющих символов оболочки вне кавычек и без
-#   второго метода или --input.
+#   второго метода или --input;
+# - запись в issue фазы — комментарий, тело или закрытие строго такой строкой; номер — из ссылки
+#   в строке таблицы docs/roadmap.md §1 слитой ветки origin/main, не рабочей копии: путь
+#   /issues/N общий у issue и PR, иначе комментарий или правка PR прошли бы мимо ADR-0018.
 api_pr_create() {
   local re="^gh api repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls -f title='[^']*' -f head=[A-Za-z0-9._/-]+ -f base=[A-Za-z0-9._/-]+ -F draft=true -f body='([^']*)'$"
   [[ $1 =~ $re ]] || return 1
@@ -62,6 +66,18 @@ api_pr_get() {
   [[ $bare == "gh api -X GET "* && ! $bare =~ $ctl ]] || return 1
   # Второй метод ищется и в кавычках: '-XPUT' в кавычках — тот же аргумент для gh.
   ! [[ ${1#gh api -X GET } =~ $meth || $1 =~ =@ ]]
+}
+api_issue_write() {
+  local o='[A-Za-z0-9._-]+' body url
+  local re_c="^gh api repos/($o)/($o)/issues/([0-9]+)/comments -f body='([^']*)'$"
+  local re_b="^gh api -X PATCH repos/($o)/($o)/issues/([0-9]+) -f body='([^']*)'$"
+  local re_s="^gh api -X PATCH repos/($o)/($o)/issues/([0-9]+) -f state=closed$"
+  [[ $1 =~ $re_c || $1 =~ $re_b || $1 =~ $re_s ]] || return 1
+  body=${BASH_REMATCH[4]}
+  url="(https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/${BASH_REMATCH[3]})"
+  grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
+  git -C "$main" show origin/main:docs/roadmap.md 2>/dev/null |
+    awk '/^## /{s=/^## 1\./} s && /^\|/' | grep -qF -- "$url"
 }
 api_pr=
 case $tool in
@@ -103,10 +119,10 @@ case $tool in
     words='pulls|PullRequest|issues|graphql|merges|git/refs|contents/'
     if [[ ($cmd_raw =~ $gh_any || $cmd =~ $gh_any) &&
       ($cmd_raw =~ $words || $cmd =~ $words || $hidden =~ $subst) ]]; then
-      if api_pr_create "$cmd_raw"; then
+      if api_pr_create "$cmd_raw" || api_issue_write "$cmd_raw"; then
         api_pr=1
       elif ! api_pr_get "$cmd_raw"; then
-        owner_only "запись в PR через gh api (можно только создать черновик по форме из publish-guard.sh)"
+        owner_only "запись в PR через gh api (можно только черновик PR или запись в issue фазы из docs/roadmap.md §1 по форме из publish-guard.sh)"
       fi
     fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"

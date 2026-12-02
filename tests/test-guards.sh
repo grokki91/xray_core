@@ -198,6 +198,35 @@ expect 2 "gh api: graphql из файла" hook publish-guard "$(bash_in 'gh api
 expect 2 "gh api: запись ветки main" hook publish-guard "$(bash_in 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=0')"
 expect 2 "gh api: файл в запросе чтения" hook publish-guard "$(bash_in 'gh api -X GET search/issues -F q=@f.txt')"
 expect 0 "gh api: чтение issues" hook publish-guard "$(bash_in "gh api -X GET repos/o/r/issues/1 --jq '.title'")"
+# Запись в issue фазы — только номера из таблицы docs/roadmap.md §1 слитой ветки (ADR-0047).
+iss=repos/o/r/issues
+expect 2 "gh api: issue без docs/roadmap.md" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='x'")"
+printf '%s\n' '# План' '## 1. Состояние' '| 1 | [#7](https://github.com/o/r/issues/7) |' \
+  'текст: [#9](https://github.com/o/r/issues/9)' '## 10. Другое' '| 1 | [#10](https://github.com/o/r/issues/10) |' \
+  '## 3. Фазы' 'шаг: [#8](https://github.com/o/r/issues/8)' >"$copy/docs/roadmap.md"
+expect 2 "gh api: ссылка только в рабочей копии" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='x'")"
+git -C "$copy" add docs/roadmap.md
+git -C "$copy" -c user.name=t -c user.email=t@example.com commit -q -m roadmap
+git -C "$copy" update-ref refs/remotes/origin/main HEAD
+printf '%s\n' '## 1. Состояние' '| 5 | [#5](https://github.com/o/r/issues/5) |' >"$copy/docs/roadmap.md"
+expect 2 "gh api: номер только в рабочей копии" hook publish-guard "$(bash_in "gh api $iss/5/comments -f body='x'")"
+expect 0 "gh api: комментарий в issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='Итог приёмки: PASS'")"
+expect 0 "gh api: многострочный комментарий" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='## Приёмка"$'\n\n- L5: PASS\n- выпуск: 0.1.0'"'")"
+expect 2 "gh api: ссылка в тексте §1 вне таблицы" hook publish-guard "$(bash_in "gh api $iss/9/comments -f body='x'")"
+expect 2 "gh api: таблица раздела 10" hook publish-guard "$(bash_in "gh api $iss/10/comments -f body='x'")"
+expect 0 "gh api: флажки в теле issue фазы" hook publish-guard "$(bash_in "gh api -X PATCH $iss/7 -f body='- [x] ~~1. шаг~~'")"
+expect 0 "gh api: закрытие issue фазы" hook publish-guard "$(bash_in "gh api -X PATCH $iss/7 -f state=closed")"
+expect 2 "gh api: номер вне §1" hook publish-guard "$(bash_in "gh api $iss/8/comments -f body='x'")"
+expect 2 "gh api: номер с общим началом" hook publish-guard "$(bash_in "gh api $iss/70/comments -f body='x'")"
+expect 2 "gh api: другой репозиторий" hook publish-guard "$(bash_in "gh api repos/o/x/issues/7/comments -f body='x'")"
+expect 2 "gh api: issue фазы и вторая команда" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='x'; gh api -X PUT repos/o/r/pulls/1/merge")"
+expect 2 "gh api: тело issue из файла" hook publish-guard "$(bash_in "gh api $iss/7/comments -F body=@r.md")"
+expect 2 "gh api: issue фазы, другое поле" hook publish-guard "$(bash_in "gh api -X PATCH $iss/7 -f state=open")"
+expect 2 "gh api: подпись в issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='ok https://claude.ai/code/session_x'")"
+expect 2 "gh api: адрес в комментарии issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='server $pub4'")"
+git -C "$copy" update-ref -d refs/remotes/origin/main
+git -C "$copy" rm -qf docs/roadmap.md
+git -C "$copy" -c user.name=t -c user.email=t@example.com commit -q -m 'drop roadmap'
 expect 2 "gh api: лишний раздел в PR" hook publish-guard "$(bash_in "$new -F draft=true -f body='$body"$'\n\n## Не проверено'"'")"
 expect 2 "gh api: подпись в PR" hook publish-guard "$(bash_in "$new -F draft=true -f body='$body"$'\n\nGenerated  with [Claude Code](x)'"'")"
 expect 2 "gh alias" hook publish-guard "$(bash_in 'gh alias set m pr')"
