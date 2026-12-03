@@ -5,7 +5,6 @@ paths:
   - "internal/webui/**"
   - "internal/bridge/**"
   - "internal/contract/**"
-  - "web/**"
 ---
 
 # Интерфейсы и контракт
