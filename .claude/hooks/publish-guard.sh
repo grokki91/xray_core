@@ -3,7 +3,8 @@
 # gh pr|issue|release, создание и правка PR, комментарии, запись файлов через GitHub — проходит
 # только при зелёном scripts/check.sh; текст вызова (сообщение коммита, тело PR) сканируется на
 # чувствительные данные. PR создаётся только черновиком; перевод в ready и слияние — только
-# владелец (ADR-0018). Запись в issue через gh api — только фаз из docs/roadmap.md §1 (ADR-0047).
+# владелец (ADR-0018). Создание и запись в issue через gh api — только фаз из docs/roadmap.md §1
+# (ADR-0047, ADR-0048).
 # Отказ — код 2, причины в stderr. Без jq публикация не пропускается.
 input=$(cat)
 grep -qE 'git|gh[[:space:]]|mcp__github__' <<<"$input" || exit 0
@@ -45,14 +46,17 @@ owner_only() {
   exit 2
 }
 draft_is() { jq -e --argjson v "$1" '.tool_input.draft == $v' <<<"$input" >/dev/null; }
-# gh api и PR. Команда целиком совпадает с одной из трёх форм, иначе отказ (ADR-0018, ADR-0047):
+# gh api и PR. Команда целиком совпадает с одной из четырёх форм, иначе отказ (ADR-0018, ADR-0047,
+# ADR-0048):
 # - создание черновика — строго такая строка; заголовок и тело — литералы в одинарных кавычках
 #   (внутри нет `'`, поэтому из них не выйти), draft=true стоит на своём месте;
 # - чтение — один вызов `gh api -X GET …` без управляющих символов оболочки вне кавычек и без
 #   второго метода или --input;
 # - запись в issue фазы — комментарий, тело или закрытие строго такой строкой; номер — из ссылки
 #   в строке таблицы docs/roadmap.md §1 слитой ветки origin/main, не рабочей копии: путь
-#   /issues/N общий у issue и PR, иначе комментарий или правка PR прошли бы мимо ADR-0018.
+#   /issues/N общий у issue и PR, иначе комментарий или правка PR прошли бы мимо ADR-0018;
+# - создание issue фазы — строго такой строкой: заголовок «Фаза N. Название» и метка phase-N
+#   совпадают со строкой таблицы §1 слитой ветки, где вместо ссылки на issue стоит «—».
 api_pr_create() {
   local re="^gh api repos/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pulls -f title='[^']*' -f head=[A-Za-z0-9._/-]+ -f base=[A-Za-z0-9._/-]+ -F draft=true -f body='([^']*)'$"
   [[ $1 =~ $re ]] || return 1
@@ -78,6 +82,20 @@ api_issue_write() {
   grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
   git -C "$main" show origin/main:docs/roadmap.md 2>/dev/null |
     awk '/^## /{s=/^## 1\./} s && /^\|/' | grep -qF -- "$url"
+}
+api_issue_create() {
+  local o='[A-Za-z0-9._-]+' d='[1-9][0-9]*'
+  local re="^gh api repos/($o)/($o)/issues -f title='Фаза ($d)\. ([^']+)' -f 'labels\[\]=phase-($d)' -f body='([^']*)'$"
+  [[ $1 =~ $re && ${BASH_REMATCH[3]} == "${BASH_REMATCH[5]}" ]] || return 1
+  local repo="https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/"
+  local n=${BASH_REMATCH[3]} name=${BASH_REMATCH[4]} body=${BASH_REMATCH[6]}
+  grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
+  # Репозиторий — тот, на issue которого уже ссылается колонка «Issue»; строка фазы — с «—» в ней.
+  # Ячейки сравниваются как строки: «6» и «06» — разные номера.
+  git -C "$main" show origin/main:docs/roadmap.md 2>/dev/null | awk '/^## /{s=/^## 1\./} s && /^\|/' |
+    N=$n NAME=$name REPO=$repo awk -F'|' '{ for (i = 2; i < NF; i++) gsub(/^ +| +$/, "", $i) }
+      index($(NF - 1), ENVIRON["REPO"]) { r = 1 }
+      $2 "" == ENVIRON["N"] && $3 "" == ENVIRON["NAME"] && $(NF - 1) == "—" { f = 1 } END { exit !(f && r) }'
 }
 api_pr=
 case $tool in
@@ -119,10 +137,10 @@ case $tool in
     words='pulls|PullRequest|issues|graphql|merges|git/refs|contents/'
     if [[ ($cmd_raw =~ $gh_any || $cmd =~ $gh_any) &&
       ($cmd_raw =~ $words || $cmd =~ $words || $hidden =~ $subst) ]]; then
-      if api_pr_create "$cmd_raw" || api_issue_write "$cmd_raw"; then
+      if api_pr_create "$cmd_raw" || api_issue_write "$cmd_raw" || api_issue_create "$cmd_raw"; then
         api_pr=1
       elif ! api_pr_get "$cmd_raw"; then
-        owner_only "запись в PR через gh api (можно только черновик PR или запись в issue фазы из docs/roadmap.md §1 по форме из publish-guard.sh)"
+        owner_only "запись в PR через gh api (можно только черновик PR или создание и запись в issue фазы из docs/roadmap.md §1 по форме из publish-guard.sh)"
       fi
     fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"
