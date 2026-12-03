@@ -28,15 +28,10 @@ func (QR) Format() string { return "qr" }
 
 // Export строит ссылку экспортёром uri и рисует её; отказ ссылки — отказ QR.
 func (QR) Export(p store.Profile, e Endpoint) (Artifact, error) {
-	link, err := (URI{}).Export(p, e)
+	c, err := linkMatrix(p, e)
 	if err != nil {
 		return Artifact{}, err
 	}
-	c, err := qr.Encode(link.Text, qrLevel)
-	if err != nil {
-		return Artifact{}, err
-	}
-	// Ошибка qr.Encode — слишком длинный текст; значения ввода в неё не входят.
 	black := func(x, y int) bool {
 		x, y = x-quietZone, y-quietZone
 		return x >= 0 && y >= 0 && x < c.Size && y < c.Size && c.Black(x, y)
@@ -61,4 +56,15 @@ func (QR) Export(p store.Profile, e Endpoint) (Artifact, error) {
 		b.WriteString(qrOff + "\n")
 	}
 	return Artifact{Format: "qr", Text: b.String()}, nil
+}
+
+// linkMatrix — матрица QR ссылки, построенной экспортёром uri: общий источник кода для
+// терминала и SVG.
+func linkMatrix(p store.Profile, e Endpoint) (*qr.Code, error) {
+	link, err := (URI{}).Export(p, e)
+	if err != nil {
+		return nil, err
+	}
+	// Ошибка qr.Encode — слишком длинный текст; значения ввода в неё не входят.
+	return qr.Encode(link.Text, qrLevel)
 }
