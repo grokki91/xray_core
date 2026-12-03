@@ -1,0 +1,228 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grokki91/xray_core/internal/app"
+	"github.com/grokki91/xray_core/internal/contract"
+)
+
+const port = 8088
+
+// fakeApp выдаёт узнаваемые секреты: по ним канарейка ищет утечки.
+type fakeApp struct {
+	n      int
+	err    error
+	issued []string
+}
+
+func (f *fakeApp) Status(context.Context) (contract.Status, error) {
+	return contract.Status{Installed: true, Port: 443}, f.err
+}
+
+func (f *fakeApp) UISecret() (string, error) {
+	f.n++
+	s := fmt.Sprintf("CANARYsecret%031d", f.n)
+	f.issued = append(f.issued, s)
+	return s, nil
+}
+
+func newServer(t *testing.T, f *fakeApp) *Server {
+	t.Helper()
+	s, err := New(Config{App: f, Port: port, Version: "1.2.3",
+		Now:    func() time.Time { return time.Unix(1700000000, 0) },
+		Redact: func(s string) string { return s }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+type resp struct {
+	code   int
+	body   string
+	header http.Header
+}
+
+func do(s *Server, method, path, body string, set func(r *http.Request)) resp {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = fmt.Sprintf("127.0.0.1:%d", port)
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if method != http.MethodGet {
+		r.Header.Set(RequestHeader, "1")
+	}
+	if set != nil {
+		set(r)
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return resp{w.Code, w.Body.String(), w.Header()}
+}
+
+func login(t *testing.T, s *Server) *http.Cookie {
+	t.Helper()
+	r := do(s, http.MethodPost, "/api/v1/session", `{"token":"`+s.Token()+`"}`, nil)
+	if r.code != http.StatusNoContent {
+		t.Fatalf("вход: %d %s", r.code, r.body)
+	}
+	c := (&http.Response{Header: r.header}).Cookies()
+	if len(c) != 1 || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Name != SessionCookie {
+		t.Fatalf("cookie: %+v", c)
+	}
+	return c[0]
+}
+
+func withCookie(c *http.Cookie) func(*http.Request) { return func(r *http.Request) { r.AddCookie(c) } }
+
+func wantError(t *testing.T, name string, r resp, status int, code string) {
+	t.Helper()
+	if r.code != status || !strings.Contains(r.body, `"code": "`+code+`"`) && !strings.Contains(r.body, `"code":"`+code+`"`) {
+		t.Errorf("%s: %d %s, ждали %d %s", name, r.code, r.body, status, code)
+	}
+	if r.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("%s: нет no-store", name)
+	}
+}
+
+func TestStatusAfterLogin(t *testing.T) {
+	s := newServer(t, &fakeApp{})
+	c := login(t, s)
+	r := do(s, http.MethodGet, "/api/v1/status", "", withCookie(c))
+	if r.code != http.StatusOK || !strings.Contains(r.body, `"name": "status"`) || r.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("status: %d %v %s", r.code, r.header, r.body)
+	}
+}
+
+// Перечень отказов — docs/testing.md §4.
+func TestRefusals(t *testing.T) {
+	s := newServer(t, &fakeApp{})
+	token := s.Token()
+	c := login(t, s)
+	cases := []struct {
+		name, method, path, body string
+		set                      func(*http.Request)
+		status                   int
+		code                     string
+	}{
+		{"чужой Host", "GET", "/api/v1/status", "", func(r *http.Request) { r.AddCookie(c); r.Host = "example.com:8088" }, 403, "api.bad_host"},
+		{"Host без порта", "GET", "/api/v1/status", "", func(r *http.Request) { r.AddCookie(c); r.Host = "127.0.0.1" }, 403, "api.bad_host"},
+		{"чужой Origin", "GET", "/api/v1/status", "", func(r *http.Request) { r.AddCookie(c); r.Header.Set("Origin", "http://example.com") }, 403, "api.bad_origin"},
+		{"Origin https", "GET", "/api/v1/status", "", func(r *http.Request) { r.AddCookie(c); r.Header.Set("Origin", "https://127.0.0.1:8088") }, 403, "api.bad_origin"},
+		{"без сессии", "GET", "/api/v1/status", "", nil, 401, "api.no_session"},
+		{"чужая сессия", "GET", "/api/v1/status", "", withCookie(&http.Cookie{Name: SessionCookie, Value: "x"}), 401, "api.no_session"},
+		{"повторный токен", "POST", "/api/v1/session", `{"token":"` + token + `"}`, nil, 401, "api.bad_token"},
+		{"неверный токен", "POST", "/api/v1/session", `{"token":"x"}`, nil, 401, "api.bad_token"},
+		{"без заголовка", "POST", "/api/v1/session", `{"token":"x"}`, func(r *http.Request) { r.Header.Del(RequestHeader) }, 403, "api.no_request_header"},
+		{"неизвестное поле", "POST", "/api/v1/session", `{"token":"x","a":1}`, nil, 400, "api.bad_request"},
+		{"больше 4 КиБ", "POST", "/api/v1/session", `{"token":"` + strings.Repeat("a", 5000) + `"}`, nil, 400, "api.bad_request"},
+		{"не JSON", "POST", "/api/v1/session", `token=x`, func(r *http.Request) { r.Header.Set("Content-Type", "application/x-www-form-urlencoded") }, 400, "api.bad_request"},
+		{"нет адреса", "GET", "/api/v1/nope", "", withCookie(c), 404, "api.not_found"},
+		{"метод", "DELETE", "/api/v1/status", "", withCookie(c), 405, "api.method_not_allowed"},
+	}
+	for _, tc := range cases {
+		wantError(t, tc.name, do(s, tc.method, tc.path, tc.body, tc.set), tc.status, tc.code)
+	}
+}
+
+// Ошибка app — документ error со статусом по классу (ADR-0049).
+func TestAppErrorByClass(t *testing.T) {
+	for err, status := range map[error]int{
+		app.ErrNotInstalled:   http.StatusConflict,
+		app.ErrInput:          http.StatusBadRequest,
+		app.ErrRollbackFailed: http.StatusInternalServerError,
+		errors.New("сбой"):    http.StatusInternalServerError,
+	} {
+		f := &fakeApp{}
+		s := newServer(t, f)
+		c := login(t, s)
+		f.err = err
+		wantError(t, err.Error(), do(s, "GET", "/api/v1/status", "", withCookie(c)), status, app.Classify(err).Code)
+	}
+}
+
+// Канарейка: токен и сессия не попадают в тела ответов — ни в успехе, ни в отказах.
+func TestCanaryNotInBodies(t *testing.T) {
+	f := &fakeApp{err: nil}
+	s := newServer(t, f)
+	tok := s.Token()
+	var bodies []string
+	r := do(s, "POST", "/api/v1/session", `{"token":"`+tok+`","x":1}`, nil)
+	bodies = append(bodies, r.body)
+	c := login(t, s)
+	for _, rr := range []resp{
+		do(s, "POST", "/api/v1/session", `{"token":"`+tok+`"}`, nil),
+		do(s, "GET", "/api/v1/status", "", withCookie(c)),
+		do(s, "GET", "/api/v1/status", "", func(r *http.Request) { r.AddCookie(c); r.Host = "evil:1" }),
+		do(s, "GET", "/api/v1/nope", "", withCookie(c)),
+	} {
+		bodies = append(bodies, rr.body+fmt.Sprint(rr.header))
+	}
+	for _, b := range bodies {
+		for _, secret := range f.issued {
+			if strings.Contains(b, secret) {
+				t.Errorf("секрет в ответе: %s", b)
+			}
+		}
+	}
+}
+
+// Serve завершается сам после срока без запросов, и порт закрывается.
+func TestServeIdleExit(t *testing.T) {
+	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Idle: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(context.Background(), l) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("нет самозавершения")
+	}
+	if c, err := net.Dial("tcp4", l.Addr().String()); err == nil {
+		c.Close()
+		t.Fatal("порт открыт после выхода")
+	}
+}
+
+// Отклонённые запросы срок без запросов не продлевают: чужой процесс не держит панель открытой.
+func TestRefusedRequestsDoNotExtendIdle(t *testing.T) {
+	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Idle: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { s.Serve(context.Background(), l); close(done) }()
+	stop := time.After(5 * time.Second)
+	for {
+		select {
+		case <-done:
+			return
+		case <-stop:
+			t.Fatal("отклонённые запросы продлевают срок")
+		case <-time.After(20 * time.Millisecond):
+			do(s, http.MethodGet, "/api/v1/status", "", nil) // без сессии
+		}
+	}
+}

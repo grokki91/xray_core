@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -225,31 +224,11 @@ func printHealth(e Env, h contract.Health) {
 // fail сообщает об ошибке сценария: что случилось, что сделала система, что делать владельцу;
 // код выхода — по interfaces.md §1. С --json в stdout уходит ещё и документ error.
 func fail(e Env, asJSON bool, err error) int {
-	var (
-		exit       = exitFail
-		code, hint string
-		pe         *app.PreflightError
-	)
-	switch {
-	case errors.Is(err, app.ErrInput):
-		exit, code, hint = exitUsage, "cli.bad_arguments", "справка по команде: xm <команда> -h"
-	case errors.As(err, &pe):
-		exit, code, hint = exitPreflight, pe.Issues[0].Code, "исправьте названное и повторите команду"
-	case errors.Is(err, app.ErrInstalled):
-		exit, code, hint = exitPreflight, "app.already_installed", "состояние установки: xm status"
-	case errors.Is(err, app.ErrNotInstalled):
-		exit, code, hint = exitPreflight, "app.not_installed", "установка: xm install"
-	case errors.Is(err, app.ErrIncompatible):
-		code, hint = "profile.incompatible", "клиенты и причины — xm status; ссылка без проверки клиента — та же команда без --client"
-	case errors.Is(err, app.ErrRollbackFailed):
-		exit, code = exitRollback, "app.rollback_failed"
-		hint = "xm больше ничего не меняет, пока откат не выполнен: повторите любую команду службы, откат повторится при запуске; " +
-			"не помогло — снимок для ручного возврата лежит в /var/lib/xm/backups"
-	case errors.Is(err, app.ErrRolledBack):
-		code, hint = "app.rolled_back", "изменение не применено, прежнее состояние возвращено; причина указана выше"
-	default:
-		code, hint = "app.failed", "причина указана выше"
-	}
+	c := app.Classify(err)
+	exit := map[app.Class]int{
+		app.ClassUsage: exitUsage, app.ClassPreflight: exitPreflight, app.ClassFail: exitFail, app.ClassRollback: exitRollback,
+	}[c.Class]
+	code, hint := c.Code, c.Hint
 	msg := e.Redact(quote(err.Error()))
 	fmt.Fprintf(e.Stderr, "xm: %s\n%s\n", msg, hint)
 	if asJSON {
@@ -257,3 +236,7 @@ func fail(e Env, asJSON bool, err error) int {
 	}
 	return exit
 }
+
+// Fail сообщает об ошибке сценария в stderr и возвращает код выхода — для команды, которую
+// запускает cmd/xm (xm ui, ADR-0049).
+func Fail(e Env, err error) int { return fail(e, false, err) }

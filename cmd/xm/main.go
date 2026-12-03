@@ -3,11 +3,18 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
 
+	"github.com/grokki91/xray_core/internal/api"
 	"github.com/grokki91/xray_core/internal/app"
 	"github.com/grokki91/xray_core/internal/backup"
 	"github.com/grokki91/xray_core/internal/cli"
@@ -70,9 +77,13 @@ func run(ctx context.Context) int {
 		XM:       xmVersion(),
 		Now:      p.Clock().Now,
 	})
-	return cli.Run(os.Args[1:], cli.Env{
+	env := cli.Env{
 		Ctx: ctx, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Version: xmVersion(), Clock: p.Clock(), App: a, Redact: reg.Text,
-	})
+	}
+	if len(os.Args) > 1 && os.Args[1] == "ui" {
+		return runUI(os.Args[2:], env, a, p.Net())
+	}
+	return cli.Run(os.Args[1:], env)
 }
 
 // githubToken — значение update.TokenEnv (ADR-0031). Верное по формату регистрируется в
@@ -84,4 +95,53 @@ func githubToken(getenv func(string) string, reg *redact.Redactor) string {
 		reg.Register(redact.Token, t)
 	}
 	return t
+}
+
+// uiApp — то, что нужно xm ui от app.
+type uiApp interface {
+	api.App
+	UIStart(ctx context.Context) (release func(), err error)
+}
+
+// uiNet — слушатель только на 127.0.0.1 (platform.Net.Listen).
+type uiNet interface {
+	Listen(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
+}
+
+// runUI — xm ui (ADR-0049): предусловия, слушатель на петле, ссылка с разовым токеном, API до
+// Ctrl-C или срока без запросов.
+func runUI(args []string, e cli.Env, a uiApp, n uiNet) int {
+	fs := flag.NewFlagSet("xm ui", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	port := fs.Int("port", 8088, "порт панели на 127.0.0.1")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *port < 1 || *port > 65535 {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(e.Stdout, "Использование: %s\n%s\n", cli.UIUsage, cli.UISummary)
+			return 0
+		}
+		fmt.Fprintf(e.Stderr, "xm: неверные аргументы; использование: %s\n", cli.UIUsage)
+		return 2
+	}
+	release, err := a.UIStart(e.Ctx)
+	if err != nil {
+		return cli.Fail(e, err)
+	}
+	defer release()
+	l, err := n.Listen(e.Ctx, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(*port)))
+	if err != nil {
+		return cli.Fail(e, app.UIPortBusy(err))
+	}
+	srv, err := api.New(api.Config{App: a, Port: *port, Version: e.Version, Now: e.Clock.Now, Redact: e.Redact})
+	if err != nil {
+		l.Close()
+		return cli.Fail(e, err)
+	}
+	// Токен во фрагменте: он не уходит на сервер и в журналы (ADR-0007); stdout — исключение.
+	fmt.Fprintf(e.Stdout, "Панель: http://127.0.0.1:%d/#token=%s\n"+
+		"С ПК: ssh -L %d:127.0.0.1:%d <сервер>, затем откройте ссылку. Выход — Ctrl-C или %d минут без запросов.\n",
+		*port, srv.Token(), *port, *port, int(api.IdleTimeout.Minutes()))
+	if err := srv.Serve(e.Ctx, l); err != nil {
+		return cli.Fail(e, err)
+	}
+	return 0
 }
