@@ -1,0 +1,294 @@
+// Пакет api — локальный HTTP API панели xm ui: разовый токен → сессия, проверка Host, Origin и
+// собственного заголовка, перевод ошибок app по классу. Контракт —
+// docs/architecture/interfaces.md §3, ADR-0049; защита — docs/security/policy.md §4.
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/grokki91/xray_core/internal/app"
+	"github.com/grokki91/xray_core/internal/contract"
+)
+
+const (
+	// RequestHeader — собственный заголовок изменяющих запросов: чужая страница не может его
+	// поставить без предварительного запроса CORS, на который API не отвечает.
+	RequestHeader = "X-XM-Request"
+	// SessionCookie — имя сессионной cookie.
+	SessionCookie = "xm_session"
+	// IdleTimeout — самозавершение после стольких минут без запросов.
+	IdleTimeout = 30 * time.Minute
+	// maxBody — предел тела запроса (ADR-0049).
+	maxBody = 4 << 10
+	// shutdownTimeout — сколько ждать незавершённые ответы при выходе.
+	shutdownTimeout = 10 * time.Second
+)
+
+// App — сценарии, которые вызывает API; настоящий — app.App.
+type App interface {
+	Status(ctx context.Context) (contract.Status, error)
+	// UISecret — новый разовый токен или идентификатор сессии, известный редактору.
+	UISecret() (string, error)
+}
+
+// Config — то, что собирает cmd/xm.
+type Config struct {
+	App     App
+	Port    int
+	Version string
+	Now     func() time.Time
+	// Redact убирает данные установки из текстов ошибок.
+	Redact func(string) string
+	// Idle — срок без запросов; ноль — IdleTimeout.
+	Idle time.Duration
+}
+
+// Server — API одного запуска xm ui. Токен и сессии — только в памяти процесса.
+type Server struct {
+	c        Config
+	hosts    map[string]bool
+	mu       sync.Mutex
+	token    string // пусто — токен уже обменян
+	sessions map[string]bool
+	activity chan struct{}
+}
+
+// New создаёт API и разовый токен.
+func New(c Config) (*Server, error) {
+	if c.Idle == 0 {
+		c.Idle = IdleTimeout
+	}
+	tok, err := c.App.UISecret()
+	if err != nil {
+		return nil, err
+	}
+	port := strconv.Itoa(c.Port)
+	return &Server{
+		c:        c,
+		hosts:    map[string]bool{"127.0.0.1:" + port: true, "localhost:" + port: true},
+		token:    tok,
+		sessions: map[string]bool{},
+		activity: make(chan struct{}, 1),
+	}, nil
+}
+
+// Token — разовый токен для ссылки xm ui (фрагмент URL, ADR-0007).
+func (s *Server) Token() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.token
+}
+
+// Serve отвечает на запросы с l, пока не отменён ctx или не истёк срок без запросов.
+func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	srv := &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          log.New(io.Discard, "", 0), // в тексте ошибок сервера бывают заголовки
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(l) }()
+	idle := time.NewTimer(s.c.Idle)
+	defer idle.Stop()
+	for {
+		select {
+		case <-s.activity:
+			if !idle.Stop() {
+				<-idle.C
+			}
+			idle.Reset(s.c.Idle)
+			continue
+		case <-ctx.Done():
+		case <-idle.C:
+		case err := <-done:
+			return err
+		}
+		break
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	err := srv.Shutdown(sctx)
+	<-done
+	return err
+}
+
+// ServeHTTP — защита каждого запроса, затем маршрут.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if !s.hosts[r.Host] {
+		s.refuse(w, http.StatusForbidden, "api.bad_host", "запрос не к адресу панели")
+		return
+	}
+	if o := r.Header.Get("Origin"); o != "" && !s.hosts[trimScheme(o)] {
+		s.refuse(w, http.StatusForbidden, "api.bad_origin", "запрос со страницы другого источника")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(RequestHeader) != "1" {
+		s.refuse(w, http.StatusForbidden, "api.no_request_header", "изменяющий запрос без заголовка "+RequestHeader)
+		return
+	}
+	switch r.URL.Path {
+	case "/api/v1/session":
+		if r.Method != http.MethodPost {
+			s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
+			return
+		}
+		if s.session(w, r) {
+			s.touch()
+		}
+		return
+	}
+	if !s.hasSession(r) {
+		s.refuse(w, http.StatusUnauthorized, "api.no_session", "нет сессии: откройте ссылку xm ui заново")
+		return
+	}
+	s.touch()
+	switch r.URL.Path {
+	case "/api/v1/status":
+		if r.Method != http.MethodGet {
+			s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
+			return
+		}
+		st, err := s.c.App.Status(r.Context())
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.write(w, http.StatusOK, contract.New(s.c.Version, s.c.Now(), st))
+	default:
+		s.refuse(w, http.StatusNotFound, "api.not_found", "нет такого адреса API")
+	}
+}
+
+// touch продлевает срок без запросов. Его продлевают только запросы с сессией и успешный вход:
+// отклонённые запросы чужих процессов не держат панель открытой.
+func (s *Server) touch() {
+	select {
+	case s.activity <- struct{}{}:
+	default:
+	}
+}
+
+// trimScheme — «хост:порт» из Origin вида http://хост:порт; иная схема не совпадёт с hosts.
+func trimScheme(origin string) string {
+	const p = "http://"
+	if len(origin) > len(p) && origin[:len(p)] == p {
+		return origin[len(p):]
+	}
+	return ""
+}
+
+type sessionRequest struct {
+	Token string `json:"token"`
+}
+
+// session меняет разовый токен на сессионную cookie; второй обмен того же токена — отказ.
+func (s *Server) session(w http.ResponseWriter, r *http.Request) bool {
+	var req sessionRequest
+	if err := decode(r, &req); err != nil {
+		s.refuse(w, http.StatusBadRequest, "api.bad_request", err.Error())
+		return false
+	}
+	s.mu.Lock()
+	ok := s.token != "" && subtle.ConstantTimeCompare([]byte(req.Token), []byte(s.token)) == 1
+	if ok {
+		s.token = ""
+	}
+	s.mu.Unlock()
+	if !ok {
+		s.refuse(w, http.StatusUnauthorized, "api.bad_token", "токен неверен или уже использован: перезапустите xm ui")
+		return false
+	}
+	id, err := s.c.App.UISecret()
+	if err != nil {
+		s.fail(w, err)
+		return false
+	}
+	s.mu.Lock()
+	s.sessions[id] = true
+	s.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func (s *Server) hasSession(r *http.Request) bool {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[c.Value]
+}
+
+// decode читает тело JSON до maxBody; неизвестные поля и лишние данные — ошибка.
+func decode(r *http.Request, v any) error {
+	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+		return errors.New("тело запроса — только application/json")
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil {
+		return errors.New("тело запроса не прочитано")
+	}
+	if len(body) > maxBody {
+		return errors.New("тело запроса больше 4 КиБ")
+	}
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return errors.New("тело запроса не по схеме")
+	}
+	if d.More() {
+		return errors.New("лишние данные после тела запроса")
+	}
+	return nil
+}
+
+// statusOf — статус HTTP класса ошибки app (ADR-0049).
+var statusOf = map[app.Class]int{
+	app.ClassUsage:     http.StatusBadRequest,
+	app.ClassPreflight: http.StatusConflict,
+	app.ClassFail:      http.StatusInternalServerError,
+	app.ClassRollback:  http.StatusInternalServerError,
+}
+
+// fail отвечает документом error по классу ошибки сценария; текст — через редактор.
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	c := app.Classify(err)
+	s.write(w, statusOf[c.Class], contract.NewError(s.c.Version, s.c.Now(), contract.Error{
+		Code: c.Code, Message: s.c.Redact(err.Error()), Hint: c.Hint,
+	}))
+}
+
+// refuse — отказ самого API: текст постоянный, ввода в нём нет.
+func (s *Server) refuse(w http.ResponseWriter, status int, code, msg string) {
+	s.write(w, status, contract.NewError(s.c.Version, s.c.Now(), contract.Error{
+		Code: code, Message: msg, Hint: "панель: ссылка из вывода sudo xm ui",
+	}))
+}
+
+func (s *Server) write(w http.ResponseWriter, status int, env contract.Envelope) {
+	var b bytes.Buffer
+	if err := contract.Encode(&b, env); err != nil {
+		status = http.StatusInternalServerError
+		b.Reset()
+		b.WriteString(`{"error":{"code":"api.encode","message":"ответ не сформирован","hint":""}}` + "\n")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(b.Bytes())
+}

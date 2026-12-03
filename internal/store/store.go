@@ -19,6 +19,8 @@ const (
 	StatePath = "/etc/xm/state.json"
 	runDir    = "/run/xm"
 	LockPath  = runDir + "/lock"
+	// UILockPath — блокировка единственного xm ui на всё время процесса (ADR-0049).
+	UILockPath = runDir + "/ui.lock"
 )
 
 // SchemaVersion — версия схемы, которую пишет эта сборка.
@@ -270,4 +272,12 @@ func (s *Store) Lock(ctx context.Context) (unlock func(), err error) {
 		return nil, err
 	}
 	return s.fs.Lock(ctx, LockPath)
+}
+
+// LockUI берёт блокировку единственного xm ui и ждёт её до конца срока ctx.
+func (s *Store) LockUI(ctx context.Context) (unlock func(), err error) {
+	if err := s.fs.Mkdir(runDir, 0o700, platform.Root()); err != nil {
+		return nil, err
+	}
+	return s.fs.Lock(ctx, UILockPath)
 }

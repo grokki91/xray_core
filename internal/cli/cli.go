@@ -112,6 +112,12 @@ func commands() []command {
 	}
 }
 
+// UIUsage и UISummary — справка xm ui; команду разбирает cmd/xm (ADR-0049).
+const (
+	UIUsage   = "xm ui [--port <порт>]"
+	UISummary = "панель в браузере на 127.0.0.1 для SSH-туннеля"
+)
+
 // Коды ошибок аргументов в машинном выводе.
 const (
 	codeUnknownCommand = "cli.unknown_command"
@@ -193,6 +199,8 @@ func writeUsage(w io.Writer) {
 		}
 		fmt.Fprintf(&b, "  %-8s %s\n", c.name, c.summary)
 	}
+	// xm ui запускает cmd/xm (ADR-0049): cli знает его только в справке.
+	fmt.Fprintf(&b, "  %-8s %s\n", "ui", UISummary)
 	b.WriteString("\nСправка по команде: xm <команда> -h\n")
 	io.WriteString(w, b.String())
 }

@@ -65,6 +65,16 @@ func (m *Manager) NewShortID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+// NewUIToken создаёт разовый токен или идентификатор сессии xm ui (ADR-0049): 32 байта,
+// base64 RawURL — 43 знака.
+func (m *Manager) NewUIToken() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("токен панели: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
 // dir — строка манифеста прав (docs/architecture/data-model.md §1) для каталога.
 type dir struct {
 	path  string
