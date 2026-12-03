@@ -224,6 +224,26 @@ expect 2 "gh api: тело issue из файла" hook publish-guard "$(bash_in 
 expect 2 "gh api: issue фазы, другое поле" hook publish-guard "$(bash_in "gh api -X PATCH $iss/7 -f state=open")"
 expect 2 "gh api: подпись в issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='ok https://claude.ai/code/session_x'")"
 expect 2 "gh api: адрес в комментарии issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='server $pub4'")"
+# Создание issue фазы — строка таблицы §1 слитой ветки без ссылки (ADR-0048).
+printf '%s\n' '## 1. Состояние' '| Фаза | Название | Результат | Состояние | Issue |' '|---|---|---|---|---|' \
+  '| 5 | Надёжность | выпуск | ✅ завершена | [#7](https://github.com/o/r/issues/7) |' \
+  '| 6 | API и Web UI | панель | не начата: ждёт issue | — |' '## 3. Фазы' '| 7 | Позже | — | не начата | — |' \
+  >"$copy/docs/roadmap.md"
+new6="gh api $iss -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-6'"
+expect 2 "gh api: строка фазы только в рабочей копии" hook publish-guard "$(bash_in "$new6 -f body='x'")"
+git -C "$copy" -c user.name=t -c user.email=t@example.com commit -qam 'phase 6'
+git -C "$copy" update-ref refs/remotes/origin/main HEAD
+expect 0 "gh api: создание issue фазы" hook publish-guard "$(bash_in "$new6 -f body='**Цель:** панель"$'\n\n- [ ] 2. шаг'"'")"
+expect 2 "gh api: создание issue фазы со ссылкой" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 5. Надёжность' -f 'labels[]=phase-5' -f body='x'")"
+expect 2 "gh api: создание issue фазы вне §1" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 7. Позже' -f 'labels[]=phase-7' -f body='x'")"
+expect 2 "gh api: создание issue чужого названия" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 6. Панель' -f 'labels[]=phase-6' -f body='x'")"
+expect 2 "gh api: создание issue с меткой другой фазы" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-5' -f body='x'")"
+expect 2 "gh api: создание issue в другом репозитории" hook publish-guard "$(bash_in "gh api repos/o/x/issues -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-6' -f body='x'")"
+expect 2 "gh api: создание issue с лишним полем" hook publish-guard "$(bash_in "$new6 -f 'assignees[]=o' -f body='x'")"
+expect 2 "gh api: создание issue, тело из файла" hook publish-guard "$(bash_in "$new6 -F body=@r.md")"
+expect 2 "gh api: создание issue и вторая команда" hook publish-guard "$(bash_in "$new6 -f body='x'; gh api -X PUT repos/o/r/pulls/1/merge")"
+expect 2 "gh api: подпись в новом issue" hook publish-guard "$(bash_in "$new6 -f body='ok https://claude.ai/code/session_x'")"
+expect 2 "gh api: адрес в новом issue" hook publish-guard "$(bash_in "$new6 -f body='server $pub4'")"
 git -C "$copy" update-ref -d refs/remotes/origin/main
 git -C "$copy" rm -qf docs/roadmap.md
 git -C "$copy" -c user.name=t -c user.email=t@example.com commit -q -m 'drop roadmap'
