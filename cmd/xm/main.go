@@ -29,6 +29,7 @@ import (
 	"github.com/grokki91/xray_core/internal/server"
 	"github.com/grokki91/xray_core/internal/store"
 	"github.com/grokki91/xray_core/internal/update"
+	"github.com/grokki91/xray_core/internal/webui"
 )
 
 // version подставляется при сборке: -ldflags "-X main.version=<тег>". Пакетная переменная —
@@ -108,8 +109,8 @@ type uiNet interface {
 	Listen(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
 }
 
-// runUI — xm ui (ADR-0049): предусловия, слушатель на петле, ссылка с разовым токеном, API до
-// Ctrl-C или срока без запросов.
+// runUI — xm ui (ADR-0049): предусловия, слушатель на петле, ссылка с разовым токеном, API и
+// страница панели до Ctrl-C или срока без запросов.
 func runUI(args []string, e cli.Env, a uiApp, n uiNet) int {
 	fs := flag.NewFlagSet("xm ui", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -127,11 +128,15 @@ func runUI(args []string, e cli.Env, a uiApp, n uiNet) int {
 		return cli.Fail(e, err)
 	}
 	defer release()
+	static, err := webui.Handler()
+	if err != nil {
+		return cli.Fail(e, err)
+	}
 	l, err := n.Listen(e.Ctx, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(*port)))
 	if err != nil {
 		return cli.Fail(e, app.UIPortBusy(err))
 	}
-	srv, err := api.New(api.Config{App: a, Port: *port, Version: e.Version, Now: e.Clock.Now, Redact: e.Redact})
+	srv, err := api.New(api.Config{App: a, Port: *port, Version: e.Version, Now: e.Clock.Now, Redact: e.Redact, Static: static})
 	if err != nil {
 		l.Close()
 		return cli.Fail(e, err)

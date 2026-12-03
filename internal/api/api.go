@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +34,10 @@ const (
 	maxBody = 4 << 10
 	// shutdownTimeout — сколько ждать незавершённые ответы при выходе.
 	shutdownTimeout = 10 * time.Second
+	// ContentPolicy — политика содержимого каждого ответа: только собственные скрипты, стили,
+	// картинки и запросы; без встроенного кода, форм, базового адреса и показа в чужой рамке.
+	ContentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+		"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 // App — сценарии, которые вызывает API; настоящий — app.App.
@@ -52,6 +57,9 @@ type Config struct {
 	Redact func(string) string
 	// Idle — срок без запросов; ноль — IdleTimeout.
 	Idle time.Duration
+	// Static отвечает на пути вне /api/ — встроенные файлы панели (webui) после защиты запроса.
+	// Обязателен.
+	Static http.Handler
 }
 
 // Server — API одного запуска xm ui. Токен и сессии — только в памяти процесса.
@@ -66,6 +74,9 @@ type Server struct {
 
 // New создаёт API и разовый токен.
 func New(c Config) (*Server, error) {
+	if c.Static == nil {
+		return nil, errors.New("api: нет обработчика файлов панели")
+	}
 	if c.Idle == 0 {
 		c.Idle = IdleTimeout
 	}
@@ -123,11 +134,13 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	return err
 }
 
-// ServeHTTP — защита каждого запроса, затем маршрут.
+// ServeHTTP — защита каждого запроса, затем маршрут. Файлы панели — без сессии: вход идёт со
+// страницы; Host и Origin проверяются и у них.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", ContentPolicy)
 	if !s.hosts[r.Host] {
 		s.refuse(w, http.StatusForbidden, "api.bad_host", "запрос не к адресу панели")
 		return
@@ -138,6 +151,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(RequestHeader) != "1" {
 		s.refuse(w, http.StatusForbidden, "api.no_request_header", "изменяющий запрос без заголовка "+RequestHeader)
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		s.c.Static.ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {

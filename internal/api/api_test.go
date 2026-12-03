@@ -17,6 +17,12 @@ import (
 
 const port = 8088
 
+// staticPage — подставка webui: отвечает страницей на любой путь вне /api/.
+var staticPage = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte("<!DOCTYPE html>page"))
+})
+
 // fakeApp выдаёт узнаваемые секреты: по ним канарейка ищет утечки.
 type fakeApp struct {
 	n      int
@@ -39,7 +45,7 @@ func newServer(t *testing.T, f *fakeApp) *Server {
 	t.Helper()
 	s, err := New(Config{App: f, Port: port, Version: "1.2.3",
 		Now:    func() time.Time { return time.Unix(1700000000, 0) },
-		Redact: func(s string) string { return s }})
+		Redact: func(s string) string { return s }, Static: staticPage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +95,51 @@ func wantError(t *testing.T, name string, r resp, status int, code string) {
 	if r.code != status || !strings.Contains(r.body, `"code": "`+code+`"`) && !strings.Contains(r.body, `"code":"`+code+`"`) {
 		t.Errorf("%s: %d %s, ждали %d %s", name, r.code, r.body, status, code)
 	}
-	if r.header.Get("Cache-Control") != "no-store" {
-		t.Errorf("%s: нет no-store", name)
+	wantPolicy(t, name, r)
+}
+
+func wantPolicy(t *testing.T, name string, r resp) {
+	t.Helper()
+	if r.header.Get("Cache-Control") != "no-store" || r.header.Get("Content-Security-Policy") != ContentPolicy {
+		t.Errorf("%s: Cache-Control %q, политика %q", name, r.header.Get("Cache-Control"), r.header.Get("Content-Security-Policy"))
 	}
+}
+
+// Политика содержимого — только собственные ресурсы, без встроенного кода и чужих рамок.
+func TestContentPolicy(t *testing.T) {
+	for _, d := range []string{"default-src 'none'", "script-src 'self'", "style-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"} {
+		if !strings.Contains(ContentPolicy, d) {
+			t.Errorf("нет %q в %q", d, ContentPolicy)
+		}
+	}
+	if strings.Contains(ContentPolicy, "unsafe") || strings.Contains(ContentPolicy, "*") || strings.Contains(ContentPolicy, ":") {
+		t.Errorf("политика шире собственных ресурсов: %q", ContentPolicy)
+	}
+}
+
+// Без обработчика файлов панели API не создаётся: иначе путь вне /api/ рвал бы соединение.
+func TestNewRequiresStatic(t *testing.T) {
+	if _, err := New(Config{App: &fakeApp{}, Port: port}); err == nil {
+		t.Fatal("API без Static создан")
+	}
+}
+
+// Страница панели — без сессии (вход идёт с неё), но после проверки Host, Origin и заголовка;
+// каждый ответ — API и файлов, успех и отказ — несёт политику содержимого и no-store.
+func TestStaticBehindGuards(t *testing.T) {
+	s := newServer(t, &fakeApp{})
+	r := do(s, http.MethodGet, "/", "", nil)
+	if r.code != http.StatusOK || r.body != "<!DOCTYPE html>page" {
+		t.Fatalf("страница: %d %s", r.code, r.body)
+	}
+	wantPolicy(t, "страница", r)
+	wantError(t, "страница, чужой Host", do(s, "GET", "/", "", func(r *http.Request) { r.Host = "evil.example:8088" }), 403, "api.bad_host")
+	wantError(t, "страница, чужой Origin", do(s, "GET", "/app.js", "", func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }), 403, "api.bad_origin")
+	wantError(t, "страница, POST без заголовка", do(s, "POST", "/", "", func(r *http.Request) { r.Header.Del(RequestHeader) }), 403, "api.no_request_header")
+	wantError(t, "/api без сессии", do(s, "GET", "/api/nope", "", nil), 401, "api.no_session")
+	c := login(t, s)
+	wantPolicy(t, "status", do(s, "GET", "/api/v1/status", "", withCookie(c)))
+	wantPolicy(t, "session", do(s, "POST", "/api/v1/session", `{"token":"x"}`, nil))
 }
 
 func TestStatusAfterLogin(t *testing.T) {
@@ -178,7 +226,7 @@ func TestCanaryNotInBodies(t *testing.T) {
 
 // Serve завершается сам после срока без запросов, и порт закрывается.
 func TestServeIdleExit(t *testing.T) {
-	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Idle: 50 * time.Millisecond})
+	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Static: staticPage, Idle: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +252,7 @@ func TestServeIdleExit(t *testing.T) {
 
 // Отклонённые запросы срок без запросов не продлевают: чужой процесс не держит панель открытой.
 func TestRefusedRequestsDoNotExtendIdle(t *testing.T) {
-	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Idle: 200 * time.Millisecond})
+	s, err := New(Config{App: &fakeApp{}, Port: port, Version: "1", Now: time.Now, Redact: func(s string) string { return s }, Static: staticPage, Idle: 200 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

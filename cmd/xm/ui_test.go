@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/grokki91/xray_core/internal/api"
 	"github.com/grokki91/xray_core/internal/app"
 	"github.com/grokki91/xray_core/internal/cli"
 	"github.com/grokki91/xray_core/internal/contract"
@@ -34,6 +37,7 @@ func (f *uiFake) UIStart(context.Context) (func(), error) {
 type netFake struct {
 	err  error
 	addr netip.AddrPort
+	l    chan net.Listener
 }
 
 func (n *netFake) Listen(_ context.Context, a netip.AddrPort) (net.Listener, error) {
@@ -41,7 +45,11 @@ func (n *netFake) Listen(_ context.Context, a netip.AddrPort) (net.Listener, err
 	if n.err != nil {
 		return nil, n.err
 	}
-	return net.Listen("tcp4", "127.0.0.1:0")
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if n.l != nil {
+		n.l <- l
+	}
+	return l, err
 }
 
 type clock struct{}
@@ -53,14 +61,27 @@ func uiEnv(ctx context.Context) (cli.Env, *bytes.Buffer, *bytes.Buffer) {
 	return cli.Env{Ctx: ctx, Stdout: &out, Stderr: &errb, Version: "1.2.3", Clock: clock{}, Redact: func(s string) string { return s }}, &out, &errb
 }
 
-// xm ui: ссылка с токеном во фрагменте, слушатель на 127.0.0.1:порт, выход по Ctrl-C — код 0.
+// xm ui: ссылка с токеном во фрагменте, слушатель на 127.0.0.1:порт, страница панели из webui
+// с политикой содержимого, выход по Ctrl-C — код 0.
 func TestRunUIServesUntilCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e, out, _ := uiEnv(ctx)
-	f, n := &uiFake{}, &netFake{}
+	f, n := &uiFake{}, &netFake{l: make(chan net.Listener, 1)}
 	done := make(chan int, 1)
 	go func() { done <- runUI([]string{"--port", "9001"}, e, f, n) }()
-	time.Sleep(100 * time.Millisecond)
+	l := <-n.l
+	req, _ := http.NewRequest(http.MethodGet, "http://"+l.Addr().String()+"/", nil)
+	req.Host = "127.0.0.1:9001"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), `src="/app.js"`) ||
+		resp.Header.Get("Content-Security-Policy") != api.ContentPolicy || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("страница: %d %v", resp.StatusCode, resp.Header)
+	}
 	cancel()
 	select {
 	case code := <-done:
