@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net"
 	"net/netip"
 	"time"
 )
@@ -160,6 +161,11 @@ type Net interface {
 	// проверяется на имя системным пулом, итог — в TLSInfo.CertErr; провал соединения или
 	// рукопожатия — ошибка. Недопустимые узел или порт — ErrURL; контекст обязан нести срок.
 	TLSProbe(ctx context.Context, r TLSRequest) (TLSInfo, error)
+	// Listen открывает входящий TCP-слушатель для xm ui (ADR-0049) только на 127.0.0.1: иной
+	// адрес, включая ::1 и ::ffff:127.0.0.1, — ErrNotLoopback без сокета (ADR-0007). Порт 0 —
+	// порт выбирает ядро; занятый порт — ошибка. ctx ограничивает только открытие; закрывает
+	// слушатель вызывающий. Поддельная реализация открывает тот же настоящий сокет на петле.
+	Listen(ctx context.Context, addr netip.AddrPort) (net.Listener, error)
 }
 
 // Families — семейства адресов, на которых слушается порт.
@@ -199,4 +205,6 @@ var (
 	ErrSymlink  = errors.New("на пути символическая ссылка")
 	ErrName     = errors.New("недопустимое имя пользователя")
 	ErrNotFound = fs.ErrNotExist
+	// ErrNotLoopback — слушатель запрошен не на 127.0.0.1.
+	ErrNotLoopback = errors.New("слушатель допускается только на 127.0.0.1")
 )
