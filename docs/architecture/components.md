@@ -35,7 +35,7 @@ type Platform interface {
     Stream(ctx context.Context, c Command) (io.ReadCloser, error) // stdout потоком (ADR-0044)
     FS() FS            // ReadFile, WriteFile (temp + fchown + fchmod + fsync + rename), Mkdir, ReadDir, Remove, Symlink, Readlink, Lock (flock), Usage (statfs)
     Systemd() Systemd  // только xray.service: Running, Reload, Enable/Disable, Start/Stop/Restart, Status
-    Net() Net          // Get по HTTPS, Listening — порт слушается (фаза 2); Addrs — адреса интерфейсов, TLSProbe — проверка TLS узла (фаза 4)
+    Net() Net          // Get по HTTPS, Listening — порт слушается (фаза 2); Addrs — адреса интерфейсов, TLSProbe — проверка TLS узла (фаза 4); Listen — слушатель на 127.0.0.1 (фаза 6)
     Users() Users      // системный пользователь службы; Effective — владелец процесса xm
     Journal() Journal  // запись в journald, идентификатор xm (ADR-0022)
     Clock() Clock
@@ -55,8 +55,10 @@ type Platform interface {
   `ErrSymlink`, кроме последнего элемента у `Symlink` (заменяется атомарно, цель — одно имя в том
   же каталоге) и `Readlink` (ADR-0019); `Remove` удаляет только обычный файл или сокет Unix (след убитого клиента самопроверки); бинарник `xray`
   запускается, только если путь к нему без ссылок и файл обычный (иначе `ErrSymlink`, `ErrNotFound`); файл создаётся сразу с правами и владельцем, без окна с чужими правами.
-- Фаза 6: слушатель входящего TCP только на `127.0.0.1` (адрес не петли — ошибка) для
-  `xm ui`; его единственность — блокировка `/run/xm/ui.lock` тем же `Lock`
+- `Net.Listen(ctx, addr)` — входящий TCP-слушатель для `xm ui` только на `127.0.0.1` (семейство
+  `tcp4`); иной адрес, в том числе `::1` и `::ffff:127.0.0.1`, — `ErrNotLoopback` без сокета;
+  порт 0 выбирает ядро, занятый порт — ошибка. Подделка открывает тот же настоящий сокет на петле
+  и записывает вызов `listen`. Единственность `xm ui` — блокировка `/run/xm/ui.lock` тем же `Lock`
   ([ADR-0049](../adr/0049-web-ui-process-and-api-contract.md)).
 - Две реализации: настоящая (`New`) и поддельная (`NewFake`: файлы под временным каталогом,
   владельцы записываются, процессы отвечают обработчиками, вызовы записываются) — на ней идут
@@ -128,7 +130,7 @@ type Platform interface {
 - `Users.Effective()` — эффективные uid и gid процесса `xm`; у подделки root, пока тест не назначил
   другого (`SetEffective`).
 - Фаза 1 — `Exec`, `FS`, `Clock`; фаза 2 — `Net.Get`, `xray` по версии, `Remove`, `Symlink`, `Readlink`, `Users`, `Systemd`; A4 — `ReadDir`;
-  фаза 4 — `Net.Addrs`, `Net.TLSProbe`, `ss`, `ufw`, `iptables`, `ip6tables`; фаза 5 — `Net.ListeningFamilies`, `Net.Connect`, `Net.DefaultRoutes`, `FS.Usage`, `timedatectl`.
+  фаза 4 — `Net.Addrs`, `Net.TLSProbe`, `ss`, `ufw`, `iptables`, `ip6tables`; фаза 5 — `Net.ListeningFamilies`, `Net.Connect`, `Net.DefaultRoutes`, `FS.Usage`, `timedatectl`; фаза 6 — `Net.Listen`.
 - `FS.Usage(путь)` — `DiskUsage{Avail, Total}` по `statfs` в байтах (`Avail` — без резерва root); правила путей и ссылок — как у `ReadFile`; подделка — `SetUsage`, не заданный путь — `ErrNotFound`. Программа `timedatectl` — в закрытом списке (`server`: только `show --property=NTPSynchronized --value`).
 
 ### store

@@ -528,3 +528,31 @@ func (n fakeNet) Addrs(ctx context.Context) ([]IfAddr, error) {
 	n.f.calls = append(n.f.calls, Call{Op: "addrs"})
 	return slices.Clone(n.f.addrs), nil
 }
+
+// loopback — единственный адрес входящего слушателя.
+var loopback = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+
+// listenLoopback — общий для обеих реализаций слушатель: адрес проверяется до сокета, семейство
+// tcp4 не даёт ядру расширить привязку до двойного сокета.
+func listenLoopback(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
+	if addr.Addr() != loopback {
+		return nil, fmt.Errorf("%s: %w", addr, ErrNotLoopback)
+	}
+	var lc net.ListenConfig
+	l, err := lc.Listen(ctx, "tcp4", addr.String())
+	if err != nil {
+		return nil, fmt.Errorf("слушатель %s: %w", addr, err)
+	}
+	return l, nil
+}
+
+func (realNet) Listen(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
+	return listenLoopback(ctx, addr)
+}
+
+func (n fakeNet) Listen(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
+	n.f.mu.Lock()
+	n.f.calls = append(n.f.calls, Call{Op: "listen", Path: addr.String()})
+	n.f.mu.Unlock()
+	return listenLoopback(ctx, addr)
+}
