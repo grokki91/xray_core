@@ -17,7 +17,7 @@ case $rel in
     class=architecture
     note="Изменена архитектура. Решение о границах, контракте, данных или безопасности фиксируется ADR (скил adr); сверь затронутые документы docs/architecture/ между собой и с docs/roadmap.md; перед PR — субагент architecture-reviewer."
     ;;
-  go.mod | go.sum | .github/workflows/* | web/vendor/*)
+  go.mod | go.sum | .github/workflows/* | internal/webui/static/vendor/*)
     class=dependencies
     note="Изменены зависимости или CI. Нужны согласие владельца и строка в docs/dev/dependencies.md — без неё scripts/check.sh не пройдёт; действия CI фиксируются по хэшу коммита."
     ;;

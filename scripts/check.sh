@@ -110,7 +110,7 @@ if base=$(git merge-base HEAD origin/main 2>/dev/null); then
 else
   changed=$(files)
 fi
-if grep -qE '^(go\.(mod|sum)$|\.github/workflows/|web/vendor/)' <<<"$changed" &&
+if grep -qE '^(go\.(mod|sum)$|\.github/workflows/|internal/webui/static/vendor/)' <<<"$changed" &&
   ! grep -qx 'docs/dev/dependencies.md' <<<"$changed"; then
   bad "зависимости или CI изменены без правки docs/dev/dependencies.md"
 fi

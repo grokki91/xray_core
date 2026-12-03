@@ -40,7 +40,7 @@
 | `update.md` | `internal/update/**`, `internal/core/**`, `install.sh` | загрузка и проверка бинарников |
 | `diag.md` | `internal/diag/**`, `internal/monitor/**` | классы выводов диагностики |
 | `network.md` | `internal/network/**`, `internal/dns/**`, `internal/server/**` | изменения сети без потери доступа; сетевой факт — не вывод |
-| `interfaces.md` | `internal/cli/**`, `internal/api/**`, `internal/webui/**`, `internal/bridge/**`, `internal/contract/**`, `web/**` | адаптеры, контракт, панель |
+| `interfaces.md` | `internal/cli/**`, `internal/api/**`, `internal/webui/**`, `internal/bridge/**`, `internal/contract/**` | адаптеры, контракт, панель |
 | `tests.md` | `**/*_test.go`, `tests/**` | что считается тестом |
 | `shell.md` | `install.sh`, `scripts/**`, `.claude/hooks/**` | скрипты на Bash и PowerShell |
 
@@ -88,7 +88,7 @@
 | PR, ready, слияние, запись в `main` и в issue фазы | хук `publish-guard.sh` (PreToolUse: Bash, инструменты GitHub) | PR — только черновиком; отказ на ready, слияние, автослияние, push и запись в `main` ([ADR-0018](../adr/0018-short-pr-and-draft-only.md)); хук сверяет текст команды и страхует от ошибки, а не служит границей: команду из файла или собранную без слова `gh` он не видит. `gh` рядом с `pulls`, `PullRequest`, `issues`, `graphql`, `merges`, `git/refs`, `contents/`, подстановкой (`$`, `` ` ``, `\`), шаблоном имени (`?*[{`) или `xargs` — где угодно в команде, в том числе в `bash -c` и после `env` — проходит, только если команда целиком совпадает с одной из четырёх форм: создание черновика `gh api repos/O/R/pulls -f title='…' -f head=B -f base=B -F draft=true -f body='…'` (тело — «Что сделано»), одиночное чтение `gh api -X GET …` без управляющих символов оболочки и второго метода, запись в issue фазы — `gh api repos/O/R/issues/N/comments -f body='…'`, `gh api -X PATCH repos/O/R/issues/N -f body='…'`, `gh api -X PATCH repos/O/R/issues/N -f state=closed`, где ссылка на `N` стоит в строке таблицы `docs/roadmap.md` §1 ветки `origin/main` основного дерева ([ADR-0047](../adr/0047-phase-issue-write.md)), или создание issue фазы — `gh api repos/O/R/issues -f title='Фаза N. Название' -f 'labels[]=phase-N' -f body='…'`, где в той же таблице строка фазы `N` с этим названием стоит с `—` вместо ссылки ([ADR-0048](../adr/0048-phase-issue-create.md)) |
 | Изменение архитектуры | `change-notes.sh` + `scripts/check.sh` | напоминание об ADR; новый пакет `internal/` без строки в `repository.md` — провал |
 | Изменение конфигураций | `change-notes.sh` + правило `config.md` | эталон, `xray run -test`, фиктивные данные |
-| Добавление зависимости | `change-notes.sh` + `scripts/check.sh` | изменение `go.mod`, `go.sum`, `.github/workflows/`, `web/vendor/` без правки реестра — провал |
+| Добавление зависимости | `change-notes.sh` + `scripts/check.sh` | изменение `go.mod`, `go.sum`, `.github/workflows/`, `internal/webui/static/vendor/` без правки реестра — провал |
 | Чувствительные данные | `scripts/guard.sh`, запреты чтения в `.claude/settings.json` | сканер; `.env`, `*.pem`, `*.key` не читаются |
 
 `scripts/check.sh` — единая точка обязательных проверок: её вызывают хуки, агент перед
