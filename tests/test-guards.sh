@@ -226,7 +226,8 @@ expect 2 "gh api: подпись в issue фазы" hook publish-guard "$(bash_i
 expect 2 "gh api: адрес в комментарии issue фазы" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='server $pub4'")"
 # Создание issue фазы — строка таблицы §1 слитой ветки без ссылки (ADR-0048).
 printf '%s\n' '## 1. Состояние' '| Фаза | Название | Результат | Состояние | Issue |' '|---|---|---|---|---|' \
-  '| 5 | Надёжность | выпуск | ✅ завершена | [#7](https://github.com/o/r/issues/7) |' \
+  '| 4 | Установка | [x](https://github.com/o/x/issues/1) | ✅ завершена | [#6](https://github.com/o/r/issues/6) |' \
+  '| 5 | Надёжность | — | ✅ завершена | [#7](https://github.com/o/r/issues/7) |' \
   '| 6 | API и Web UI | панель | не начата: ждёт issue | — |' '## 3. Фазы' '| 7 | Позже | — | не начата | — |' \
   >"$copy/docs/roadmap.md"
 new6="gh api $iss -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-6'"
@@ -238,6 +239,7 @@ expect 2 "gh api: создание issue фазы со ссылкой" hook publ
 expect 2 "gh api: создание issue фазы вне §1" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 7. Позже' -f 'labels[]=phase-7' -f body='x'")"
 expect 2 "gh api: создание issue чужого названия" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 6. Панель' -f 'labels[]=phase-6' -f body='x'")"
 expect 2 "gh api: создание issue с меткой другой фазы" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-5' -f body='x'")"
+expect 2 "gh api: создание issue, номер с нулём" hook publish-guard "$(bash_in "gh api $iss -f title='Фаза 06. API и Web UI' -f 'labels[]=phase-06' -f body='x'")"
 expect 2 "gh api: создание issue в другом репозитории" hook publish-guard "$(bash_in "gh api repos/o/x/issues -f title='Фаза 6. API и Web UI' -f 'labels[]=phase-6' -f body='x'")"
 expect 2 "gh api: создание issue с лишним полем" hook publish-guard "$(bash_in "$new6 -f 'assignees[]=o' -f body='x'")"
 expect 2 "gh api: создание issue, тело из файла" hook publish-guard "$(bash_in "$new6 -F body=@r.md")"

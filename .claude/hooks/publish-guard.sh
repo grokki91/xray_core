@@ -84,17 +84,18 @@ api_issue_write() {
     awk '/^## /{s=/^## 1\./} s && /^\|/' | grep -qF -- "$url"
 }
 api_issue_create() {
-  local o='[A-Za-z0-9._-]+' table
-  local re="^gh api repos/($o)/($o)/issues -f title='Фаза ([0-9]+)\. ([^']+)' -f 'labels\[\]=phase-([0-9]+)' -f body='([^']*)'$"
+  local o='[A-Za-z0-9._-]+' d='[1-9][0-9]*'
+  local re="^gh api repos/($o)/($o)/issues -f title='Фаза ($d)\. ([^']+)' -f 'labels\[\]=phase-($d)' -f body='([^']*)'$"
   [[ $1 =~ $re && ${BASH_REMATCH[3]} == "${BASH_REMATCH[5]}" ]] || return 1
   local repo="https://github.com/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/"
   local n=${BASH_REMATCH[3]} name=${BASH_REMATCH[4]} body=${BASH_REMATCH[6]}
   grep -qiE 'Generated[[:space:]]+(with|by)[[:space:]]+\[?Claude|claude\.ai/code' <<<"$body" && return 1
-  table=$(git -C "$main" show origin/main:docs/roadmap.md 2>/dev/null | awk '/^## /{s=/^## 1\./} s && /^\|/')
-  # Репозиторий — тот, на issue которого таблица уже ссылается; строка фазы — без ссылки.
-  grep -qF -- "$repo" <<<"$table" || return 1
-  N=$n NAME=$name awk -F'|' '{ for (i = 2; i < NF; i++) gsub(/^ +| +$/, "", $i) }
-    $2 == ENVIRON["N"] && $3 == ENVIRON["NAME"] && $(NF - 1) == "—" { f = 1 } END { exit !f }' <<<"$table"
+  # Репозиторий — тот, на issue которого уже ссылается колонка «Issue»; строка фазы — с «—» в ней.
+  # Ячейки сравниваются как строки: «6» и «06» — разные номера.
+  git -C "$main" show origin/main:docs/roadmap.md 2>/dev/null | awk '/^## /{s=/^## 1\./} s && /^\|/' |
+    N=$n NAME=$name REPO=$repo awk -F'|' '{ for (i = 2; i < NF; i++) gsub(/^ +| +$/, "", $i) }
+      index($(NF - 1), ENVIRON["REPO"]) { r = 1 }
+      $2 "" == ENVIRON["N"] && $3 "" == ENVIRON["NAME"] && $(NF - 1) == "—" { f = 1 } END { exit !(f && r) }'
 }
 api_pr=
 case $tool in
