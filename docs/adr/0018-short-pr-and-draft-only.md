@@ -3,6 +3,7 @@
 - Статус: Принято
 - Уточнён: [ADR-0047](0047-phase-issue-write.md) — запись через `gh api` в issue фаз из `docs/roadmap.md` §1
 - Уточнён: [ADR-0048](0048-phase-issue-create.md) — создание через `gh api` issue фазы из `docs/roadmap.md` §1
+- Уточнён: [ADR-0050](0050-integration-footer-exception.md) — приписка интеграции Claude с GitHub допустима
 - Дата: 2026-11-15
 
 ## Контекст
