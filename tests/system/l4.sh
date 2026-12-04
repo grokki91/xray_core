@@ -393,13 +393,15 @@ check "xm ui: порт $uiport слушается только на 127.0.0.1" b
 check "xm ui: недостижим по публичному адресу $addr" bash -c "! curl -s -o /dev/null --max-time 2 http://$addr:$uiport/"
 eq "xm ui: чужой Host — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$uiport/")" 403
 # Токен — секрет (Redactor): телу запроса — через файл с правами 600, не аргументом процесса.
+# X-XM-Request обязателен и для /api/v1/session: изменяющий запрос проверяется до маршрутизации
+# (api.go ServeHTTP).
 jar=$out/.ui.jar
-touch "$jar" && chmod 600 "$jar"
+(umask 077 && : >"$jar")
 tokbody=$out/.ui-token.json
 (umask 077 && printf '{"token":"%s"}' "$uitoken" >"$tokbody")
-eq "xm ui: обмен неверного токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"token":"bad"}' "http://127.0.0.1:$uiport/api/v1/session")" 401
-eq "xm ui: обмен токена на сессию" "$(curl -s -c "$jar" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 204
-eq "xm ui: повторный обмен того же токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 401
+eq "xm ui: обмен неверного токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data '{"token":"bad"}' "http://127.0.0.1:$uiport/api/v1/session")" 401
+eq "xm ui: обмен токена на сессию" "$(curl -s -c "$jar" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 204
+eq "xm ui: повторный обмен того же токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 401
 eq "xm ui: без сессии — отказ" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$uiport/api/v1/status")" 401
 eq "xm ui: страница панели" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$uiport/")" 200
 check "xm ui: status с сессией" bash -c "curl -s -b '$jar' 'http://127.0.0.1:$uiport/api/v1/status' | jq -e '.data.installed'"
