@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -163,4 +164,69 @@ func observation(t *testing.T, r contract.DiagReport, check string) contract.Dia
 	}
 	t.Fatalf("нет наблюдения %s: %+v", check, r.Observations)
 	return contract.DiagObservation{}
+}
+
+// История для панели: строка на отчёт с вердиктом и итогами; отчёт по id — те же байты, что
+// сохранил Diagnose; неверное или чужое имя — ErrInput.
+func TestDiagHistory(t *testing.T) {
+	s := installed(t)
+	env, err := s.app.Diagnose(ctx(t), DiagOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := env.Data.(contract.DiagReport)
+	runs, err := s.app.DiagRuns(ctx(t))
+	if err != nil || len(runs.Runs) != 1 || runs.Runs[0] != (contract.DiagRun{ID: r.ID, Health: r.Health, Summary: r.Summary}) {
+		t.Fatalf("история: %+v %v", runs, err)
+	}
+	b, err := s.app.DiagRun(ctx(t), r.ID)
+	saved, _ := os.ReadFile(s.f.Path(path.Join(diag.HistoryDir, r.ID+".json")))
+	if err != nil || string(b) != string(saved) {
+		t.Fatalf("отчёт по id: %v", err)
+	}
+	for _, id := range []string{"../state", "20200101T000000Z"} {
+		if _, err := s.app.DiagRun(ctx(t), id); !errors.Is(err, ErrInput) {
+			t.Fatalf("%q: %v", id, err)
+		}
+	}
+}
+
+// Один повреждённый файл истории не роняет весь список — пропускается, остальные отчёты видны.
+func TestDiagRunsSkipsCorrupted(t *testing.T) {
+	s := installed(t)
+	env, err := s.app.Diagnose(ctx(t), DiagOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := env.Data.(contract.DiagReport)
+	if err := s.f.FS().WriteFile(path.Join(diag.HistoryDir, "20200101T000000Z.json"), []byte("не json"), 0o600, platform.Root()); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.app.DiagRuns(ctx(t))
+	if err != nil || len(runs.Runs) != 1 || runs.Runs[0].ID != r.ID {
+		t.Fatalf("история с повреждённым файлом: %+v %v", runs, err)
+	}
+}
+
+// Отчёт, записанный в историю в обход Diagnose (без редактора), всё равно уходит из DiagRun без
+// секретов: редактор проходит отчёт на каждой выдаче, а не только при сохранении.
+func TestDiagRunRedactsBypassedReport(t *testing.T) {
+	s := installed(t)
+	rep := contract.DiagReport{ID: "20260101T000000Z", Health: "ok",
+		Observations: []contract.DiagObservation{{Check: "reach.listen", Status: "ok", Value: map[string]string{"key": secretKey}}},
+		Findings:     []contract.DiagFinding{}}
+	var buf bytes.Buffer
+	if err := contract.Encode(&buf, contract.New(s.app.s.XM, s.f.Clock().Now(), rep)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.f.FS().WriteFile(path.Join(diag.HistoryDir, rep.ID+".json"), buf.Bytes(), 0o600, platform.Root()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.app.DiagRun(ctx(t), rep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), secretKey) {
+		t.Fatalf("секрет из отчёта, записанного в обход Diagnose:\n%s", b)
+	}
 }

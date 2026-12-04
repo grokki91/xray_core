@@ -49,6 +49,13 @@ func TestGolden(t *testing.T) {
 				Evidence: []string{"xray.service.active"}, Actions: []string{"xm start"}, Impact: "down"}},
 			Summary: DiagSummary{Fail: 1, Skip: 1},
 		}),
+		"diag-runs": New("0.1.0", at, DiagRuns{Runs: []DiagRun{
+			{ID: "20260101T000000Z", Health: "down", Summary: DiagSummary{Fail: 1, Skip: 1}},
+			{ID: "20260101T000000Z-2", Health: "ok", Summary: DiagSummary{OK: 2}},
+		}}),
+		"job": New("0.1.0", at, Job{ID: "1", Kind: "diag", State: "failed", Started: 1767225600,
+			Result: &Envelope{Schema: ErrorSchema(), XM: XM{Version: "0.1.0"}, Time: 1767225630,
+				Error: &Error{Code: "app.not_installed", Message: "xm не установлен", Hint: "установка: xm install"}}}),
 		"profiles": New("0.1.0", at, Profiles{Profiles: []ProfileItem{
 			{Name: "phone", Created: 1767225600, Enabled: true},
 			{Name: "laptop", Created: 1767229200},

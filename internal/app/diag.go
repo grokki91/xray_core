@@ -103,19 +103,95 @@ func (a *App) Diagnose(ctx context.Context, o DiagOptions) (contract.Envelope, e
 	return env, nil
 }
 
-// redactReport проводит отчёт через редактор (secrets.md §3): возвращает документ для вывода и
-// его байты для истории и экспорта — одно и то же.
-func (a *App) redactReport(now time.Time, rep contract.DiagReport) (contract.Envelope, []byte, error) {
+// DiagRuns — история отчётов от старого к новому: id, вердикт и итоги каждого. Отчёты уже
+// прошли редактор при сохранении. Систему не меняет. Повреждённый файл не роняет весь список —
+// пропускается с предупреждением в журнал.
+func (a *App) DiagRuns(ctx context.Context) (contract.DiagRuns, error) {
+	if err := a.needRoot(); err != nil {
+		return contract.DiagRuns{}, err
+	}
+	h := diag.History{FS: a.s.Host.FS()}
+	ids, err := h.List()
+	if err != nil {
+		return contract.DiagRuns{}, fmt.Errorf("история диагностики: %w", err)
+	}
+	out := contract.DiagRuns{Runs: []contract.DiagRun{}}
+	for _, id := range ids {
+		b, err := h.Read(id)
+		if err != nil {
+			return contract.DiagRuns{}, fmt.Errorf("история диагностики: %w", err)
+		}
+		var doc struct {
+			Data contract.DiagReport `json:"data"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			a.s.Logging.Logger().Warn("отчёт диагностики повреждён, пропущен в истории", "id", id, "причина", err.Error())
+			continue
+		}
+		out.Runs = append(out.Runs, contract.DiagRun{ID: id, Health: doc.Data.Health, Summary: doc.Data.Summary})
+	}
+	return out, nil
+}
+
+// DiagRun — сохранённый документ diag-report id, повторно пропущенный через редактор: отчёт
+// нормально уже отредактирован при сохранении (docs/operations/diagnostics.md §6), но выдача в
+// браузер не доверяет файлу на диске — он мог быть записан в обход Diagnose. Нет такого отчёта
+// или имя неверно — ErrInput.
+func (a *App) DiagRun(ctx context.Context, id string) ([]byte, error) {
+	if err := a.needRoot(); err != nil {
+		return nil, err
+	}
+	b, err := diag.History{FS: a.s.Host.FS()}.Read(id)
+	switch {
+	case errors.Is(err, diag.ErrBadID):
+		return nil, fmt.Errorf("%w: имя отчёта — время вида 20260101T000000Z", ErrInput)
+	case errors.Is(err, diag.ErrNotFound):
+		return nil, fmt.Errorf("%w: отчёта %s нет; список — история диагностики", ErrInput, id)
+	case err != nil:
+		return nil, fmt.Errorf("история диагностики: %w", err)
+	}
+	var doc struct {
+		Schema contract.Schema     `json:"schema"`
+		XM     contract.XM         `json:"xm"`
+		Time   int64               `json:"time"`
+		Data   contract.DiagReport `json:"data"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("история диагностики: отчёт %s повреждён: %w", id, err)
+	}
+	clean, err := a.redactReportData(doc.Data)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := contract.Encode(&buf, contract.Envelope{Schema: doc.Schema, XM: doc.XM, Time: doc.Time, Data: clean}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// redactReportData прогоняет отчёт через редактор (secrets.md §3) и возвращает очищенную копию.
+func (a *App) redactReportData(rep contract.DiagReport) (contract.DiagReport, error) {
 	tree, err := a.s.Redactor.JSON(rep)
 	if err != nil {
-		return contract.Envelope{}, nil, fmt.Errorf("редактор отчёта: %w", err)
+		return contract.DiagReport{}, fmt.Errorf("редактор отчёта: %w", err)
 	}
 	b, err := json.Marshal(tree)
 	if err != nil {
-		return contract.Envelope{}, nil, err
+		return contract.DiagReport{}, err
 	}
 	var clean contract.DiagReport
 	if err := json.Unmarshal(b, &clean); err != nil {
+		return contract.DiagReport{}, err
+	}
+	return clean, nil
+}
+
+// redactReport проводит отчёт через редактор: возвращает документ для вывода и его байты для
+// истории и экспорта — одно и то же.
+func (a *App) redactReport(now time.Time, rep contract.DiagReport) (contract.Envelope, []byte, error) {
+	clean, err := a.redactReportData(rep)
+	if err != nil {
 		return contract.Envelope{}, nil, err
 	}
 	env := contract.New(a.s.XM, now, clean)
