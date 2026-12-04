@@ -38,7 +38,7 @@ func TestUpdateJob(t *testing.T) {
 }
 
 // Провал контроля — откат в app; итог операции — error app.rolled_back. Блокировку держит
-// команда CLI — итог error app.busy, без ожидания (ADR-0049).
+// другая команда — итог error app.busy, без ожидания (ADR-0050).
 func TestUpdateJobFailed(t *testing.T) {
 	for _, tc := range []struct {
 		err  error

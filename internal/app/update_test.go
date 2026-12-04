@@ -103,8 +103,8 @@ func TestUpdateValidateFailureKeepsService(t *testing.T) {
 	}
 }
 
-// С NoWait (панель) обновление и проверка не ждут блокировку, которую держит команда CLI: сразу
-// ErrBusy класса busy, без сети и без изменений (ADR-0049).
+// С NoWait (панель) обновление и проверка не ждут блокировку, которую держит другая команда: сразу
+// ErrBusy класса busy, без сети и без изменений (ADR-0050).
 func TestUpdateNoWaitBusy(t *testing.T) {
 	s := installedOn(t)
 	before := s.snap(t)

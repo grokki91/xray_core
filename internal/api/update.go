@@ -11,7 +11,7 @@ import (
 // update — обновление Xray длительной операцией (POST, без тела): ответ 202 — задание; итог —
 // документ update или error, провал контроля — откат в app и error app.rolled_back. Версия —
 // рекомендованная, как у xm update без флагов; --to, --rollback и --self — только из CLI.
-// Блокировку другой команды операция не ждёт: занята — итог error app.busy (ADR-0049).
+// Блокировку другой команды операция не ждёт: занята — итог error app.busy (ADR-0050).
 func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 	if !s.noBodyPost(w, r) {
 		return
@@ -31,7 +31,8 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateCheck — проверка обновления с сетью (POST, без тела), синхронно, как xm update --check:
-// запрос в сеть — изменяющий, с собственным заголовком (ADR-0049); блокировку не ждёт.
+// запрос в сеть — изменяющий, с собственным заголовком (ADR-0049); блокировку не
+// ждёт: занята — 409 (ADR-0050).
 func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
 	if !s.noBodyPost(w, r) {
 		return
