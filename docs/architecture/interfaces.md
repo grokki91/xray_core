@@ -88,7 +88,7 @@
   «обновите `xm`». Форма конверта совпадает с принятой в `xray_client` (`schema: {name, major, minor}`).
 
 Схемы первой версии: `status`, `profiles`, `profile`, `update`, `diag-report`, `backups`,
-`version`, `error`. Реализованы `version` (`data: {xm}`), `status`, `update`, `backups`, `diag-report` и
+`version`, `error`; панели (§3) — `job` и `diag-runs`. Реализованы `version` (`data: {xm}`), `status`, `update`, `backups`, `diag-report` и
 `error`; эталоны — `internal/contract/testdata/`. `status`: `installed`, `service`
 (`loaded`, `active`, `sub`, `enabled`, `restarts`), `versions` (`xm`, `xray`), `addresses`
 (`ipv4`, `ipv6`, `domain`), `port`, `drift`; не установлено — `installed: false`. Добавлены (`minor 1`): `profiles` —
@@ -100,6 +100,10 @@
 (секунды Unix), `enabled`, без секретов. Схема `profile` — те же поля и `links[]` (`address`, `uri` —
 секрет), `qr_address`, `unfit[]` (`client`, `reason`); QR терминала в документ не входит. Добавлено (`minor 1`):
 `qr_svg` — QR адреса `qr_address` в SVG, только в ответе API панели (§3); в документах CLI поля нет.
+Схема `job` — `id`, `kind` (`diag`, `update`), `state` (`running`, `done`, `failed`), `stage` (этап,
+пока идёт; у диагностики — `local`), `started` (секунды Unix), `result` — по окончании вложенный
+документ `diag-report`, `update` или `error` как есть. Схема `diag-runs` — `runs[]` от старого к новому
+из `id`, `health`, `summary` отчёта истории.
 
 Ошибка аргументов при `--json` среди аргументов — документ `error` в stdout (человеку — ещё и
 текст в stderr), код 2; коды `cli.unknown_command` и `cli.bad_arguments`. Команда без
@@ -135,7 +139,11 @@
   `address`, каждый один раз, иное — 400 `api.bad_request`. Имя проверяет `app`, как у `xm add`; путь глубже
   `/api/v1/profiles/{name}` — 404 `api.not_found`. QR в SVG `app` строит только по запросу API
   (`ShareOptions.SVG`).
-- Диагностика и обновление Xray — длительные операции: ответ запуска — id; ход — этап и время
+- Диагностика: `POST /api/v1/diag/runs` — без тела (тело — 400), ответ 202 — документ `job`;
+  `GET /api/v1/diag/runs` — схема `diag-runs`; `GET /api/v1/diag/runs/{id}` — сохранённый
+  документ `diag-report` как есть, нет отчёта или имя неверно — 400 `cli.bad_arguments`.
+  Нет операции `GET /api/v1/jobs/{id}` — 404 `api.not_found`.
+- Диагностика и обновление Xray — длительные операции: ответ запуска — документ `job`; ход — этап и время
   начала; итог — документ `update`, `diag-report` или `error`. Одна за раз, вторая — 409
   `app.busy`; хранятся в памяти `xm ui`. Профили — синхронно.
 - Ctrl-C и самозавершение ждут идущую операцию до конца или отката.

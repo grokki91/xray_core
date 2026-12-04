@@ -49,6 +49,10 @@ type App interface {
 	ProfileAdd(ctx context.Context, name string, o app.ShareOptions) (app.ProfileView, error)
 	ProfileShow(ctx context.Context, name string, o app.ShareOptions) (app.ProfileView, error)
 	ProfileRemove(ctx context.Context, name string) error
+	Diagnose(ctx context.Context, o app.DiagOptions) (contract.Envelope, error)
+	DiagRuns(ctx context.Context) (contract.DiagRuns, error)
+	// DiagRun — сохранённый документ diag-report как есть.
+	DiagRun(ctx context.Context, id string) ([]byte, error)
 }
 
 // Config — то, что собирает cmd/xm.
@@ -74,6 +78,7 @@ type Server struct {
 	token    string // пусто — токен уже обменян
 	sessions map[string]bool
 	activity chan struct{}
+	jobs     jobs
 }
 
 // New создаёт API и разовый токен.
@@ -95,6 +100,7 @@ func New(c Config) (*Server, error) {
 		token:    tok,
 		sessions: map[string]bool{},
 		activity: make(chan struct{}, 1),
+		jobs:     jobs{all: map[string]*contract.Job{}},
 	}, nil
 }
 
@@ -135,6 +141,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	defer cancel()
 	err := srv.Shutdown(sctx)
 	<-done
+	// Идущая операция доходит до конца под своим сроком (ADR-0049).
+	s.jobs.wg.Wait()
 	return err
 }
 
@@ -191,7 +199,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.write(w, http.StatusOK, contract.New(s.c.Version, s.c.Now(), st))
 	case "/api/v1/profiles":
 		s.profiles(w, r)
+	case "/api/v1/diag/runs":
+		s.diagRuns(w, r)
 	default:
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/diag/runs/"); ok && !strings.Contains(id, "/") {
+			s.diagRun(w, r, id)
+			return
+		}
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/jobs/"); ok && !strings.Contains(id, "/") {
+			s.job(w, r, id)
+			return
+		}
 		// Вложенный путь — не имя профиля, а несуществующий адрес API.
 		if name, ok := strings.CutPrefix(r.URL.Path, "/api/v1/profiles/"); ok && !strings.Contains(name, "/") {
 			s.profile(w, r, name)
@@ -381,10 +399,13 @@ var statusOf = map[app.Class]int{
 
 // fail отвечает документом error по классу ошибки сценария; текст — через редактор.
 func (s *Server) fail(w http.ResponseWriter, err error) {
+	s.write(w, statusOf[app.Classify(err).Class], s.errorDoc(err))
+}
+
+// errorDoc — документ error ошибки сценария: код и подсказка по классу, текст — через редактор.
+func (s *Server) errorDoc(err error) contract.Envelope {
 	c := app.Classify(err)
-	s.write(w, statusOf[c.Class], contract.NewError(s.c.Version, s.c.Now(), contract.Error{
-		Code: c.Code, Message: s.c.Redact(err.Error()), Hint: c.Hint,
-	}))
+	return contract.NewError(s.c.Version, s.c.Now(), contract.Error{Code: c.Code, Message: s.c.Redact(err.Error()), Hint: c.Hint})
 }
 
 // refuse — отказ самого API: текст постоянный, ввода в нём нет.

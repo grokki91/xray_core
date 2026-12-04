@@ -34,6 +34,34 @@ type fakeApp struct {
 	busy   bool
 	waited bool // изменение профиля вызвано без app.NoWait
 	opts   app.ShareOptions
+	// диагностика: gate держит прогон до закрытия; diagErr — его ошибка.
+	gate    chan struct{}
+	diagErr error
+}
+
+// report — документ, который вернул бы app.Diagnose.
+var report = contract.New("1.2.3", time.Unix(1700000000, 0), contract.DiagReport{ID: "20260101T000000Z", Health: "ok",
+	Observations: []contract.DiagObservation{}, Findings: []contract.DiagFinding{}, Summary: contract.DiagSummary{OK: 1}})
+
+func (f *fakeApp) Diagnose(ctx context.Context, o app.DiagOptions) (contract.Envelope, error) {
+	if f.gate != nil {
+		<-f.gate
+	}
+	if f.diagErr != nil {
+		return contract.Envelope{}, f.diagErr
+	}
+	return report, nil
+}
+
+func (f *fakeApp) DiagRuns(context.Context) (contract.DiagRuns, error) {
+	return contract.DiagRuns{Runs: []contract.DiagRun{{ID: "20260101T000000Z", Health: "ok"}}}, nil
+}
+
+func (f *fakeApp) DiagRun(_ context.Context, id string) ([]byte, error) {
+	if id != "20260101T000000Z" {
+		return nil, fmt.Errorf("%w: отчёта нет", app.ErrInput)
+	}
+	return []byte("{\"saved\": true}\n"), nil
 }
 
 func (f *fakeApp) ProfileList(context.Context) (contract.Profiles, error) {

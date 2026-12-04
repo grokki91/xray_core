@@ -99,6 +99,18 @@ func sortIDs(ids []string) {
 	})
 }
 
+// ErrBadID — имя отчёта не по правилу reportID.
+var ErrBadID = errors.New("diag: неверное имя отчёта")
+
+// Read — сохранённый отчёт id как есть; неверное имя — ошибка до обращения к файлам, отчёта
+// нет — ErrNotFound.
+func (h History) Read(id string) ([]byte, error) {
+	if !reportID.MatchString(id) {
+		return nil, ErrBadID
+	}
+	return h.FS.ReadFile(path.Join(HistoryDir, id+".json"))
+}
+
 // ErrNotFound — файла нет (platform.ErrNotFound): app проверяет им, что экспорт не заменит файл.
 var ErrNotFound = platform.ErrNotFound
 

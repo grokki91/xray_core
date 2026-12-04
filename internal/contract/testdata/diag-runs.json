@@ -1,0 +1,35 @@
+{
+  "schema": {
+    "name": "diag-runs",
+    "major": 1,
+    "minor": 0
+  },
+  "xm": {
+    "version": "0.1.0"
+  },
+  "time": 1767225600,
+  "data": {
+    "runs": [
+      {
+        "id": "20260101T000000Z",
+        "health": "down",
+        "summary": {
+          "ok": 0,
+          "fail": 1,
+          "skip": 1,
+          "error": 0
+        }
+      },
+      {
+        "id": "20260101T000000Z-2",
+        "health": "ok",
+        "summary": {
+          "ok": 2,
+          "fail": 0,
+          "skip": 0,
+          "error": 0
+        }
+      }
+    ]
+  }
+}

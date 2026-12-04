@@ -164,3 +164,28 @@ func observation(t *testing.T, r contract.DiagReport, check string) contract.Dia
 	t.Fatalf("нет наблюдения %s: %+v", check, r.Observations)
 	return contract.DiagObservation{}
 }
+
+// История для панели: строка на отчёт с вердиктом и итогами; отчёт по id — те же байты, что
+// сохранил Diagnose; неверное или чужое имя — ErrInput.
+func TestDiagHistory(t *testing.T) {
+	s := installed(t)
+	env, err := s.app.Diagnose(ctx(t), DiagOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := env.Data.(contract.DiagReport)
+	runs, err := s.app.DiagRuns(ctx(t))
+	if err != nil || len(runs.Runs) != 1 || runs.Runs[0] != (contract.DiagRun{ID: r.ID, Health: r.Health, Summary: r.Summary}) {
+		t.Fatalf("история: %+v %v", runs, err)
+	}
+	b, err := s.app.DiagRun(ctx(t), r.ID)
+	saved, _ := os.ReadFile(s.f.Path(path.Join(diag.HistoryDir, r.ID+".json")))
+	if err != nil || string(b) != string(saved) {
+		t.Fatalf("отчёт по id: %v", err)
+	}
+	for _, id := range []string{"../state", "20200101T000000Z"} {
+		if _, err := s.app.DiagRun(ctx(t), id); !errors.Is(err, ErrInput) {
+			t.Fatalf("%q: %v", id, err)
+		}
+	}
+}
