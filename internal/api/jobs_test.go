@@ -80,6 +80,19 @@ func TestDiagJob(t *testing.T) {
 	}
 }
 
+// Операции в памяти — только последняя: завершённая не хранится после следующего запуска, иначе
+// xm ui копит их до выхода.
+func TestJobsKeepOnlyLatest(t *testing.T) {
+	f := &fakeApp{}
+	s := newServer(t, f)
+	c := withCookie(login(t, s))
+	first := readJob(t, do(s, http.MethodPost, "/api/v1/diag/runs", "", c))
+	waitJob(t, s, c, first.Data.ID)
+	second := readJob(t, do(s, http.MethodPost, "/api/v1/diag/runs", "", c))
+	waitJob(t, s, c, second.Data.ID)
+	wantError(t, "прежняя операция", do(s, http.MethodGet, "/api/v1/jobs/"+first.Data.ID, "", c), 404, "api.not_found")
+}
+
 func jsonEqual(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)

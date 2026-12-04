@@ -51,7 +51,7 @@ type App interface {
 	ProfileRemove(ctx context.Context, name string) error
 	Diagnose(ctx context.Context, o app.DiagOptions) (contract.Envelope, error)
 	DiagRuns(ctx context.Context) (contract.DiagRuns, error)
-	// DiagRun — сохранённый документ diag-report как есть.
+	// DiagRun — сохранённый документ diag-report, повторно отредактированный на выдаче.
 	DiagRun(ctx context.Context, id string) ([]byte, error)
 }
 
@@ -100,7 +100,7 @@ func New(c Config) (*Server, error) {
 		token:    tok,
 		sessions: map[string]bool{},
 		activity: make(chan struct{}, 1),
-		jobs:     jobs{all: map[string]*contract.Job{}},
+		jobs:     jobs{},
 	}, nil
 }
 

@@ -18,12 +18,13 @@ const (
 )
 
 // jobs — длительные операции одного запуска xm ui: только в памяти, одна за раз (ADR-0049).
+// Хранится только последняя — завершённые не копятся до выхода xm ui.
 type jobs struct {
 	mu   sync.Mutex
 	wg   sync.WaitGroup
 	next int
 	busy bool
-	all  map[string]*contract.Job
+	last *contract.Job
 }
 
 // start запускает run отдельно от запроса: закрытие вкладки и Ctrl-C операцию не прерывают —
@@ -38,7 +39,7 @@ func (s *Server) start(kind, stage string, run func(context.Context) (contract.E
 	j.busy = true
 	j.next++
 	job := &contract.Job{ID: strconv.Itoa(j.next), Kind: kind, State: jobRunning, Stage: stage, Started: s.c.Now().Unix()}
-	j.all[job.ID] = job
+	j.last = job
 	j.wg.Add(1)
 	go func() {
 		defer j.wg.Done()
@@ -54,12 +55,13 @@ func (s *Server) start(kind, stage string, run func(context.Context) (contract.E
 	return *job, nil
 }
 
-// snapshot — копия задания под замком: итог пишет горутина операции.
+// snapshot — копия последнего задания под замком, если id совпадает: итог пишет горутина
+// операции.
 func (s *Server) snapshot(id string) (contract.Job, bool) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
-	job, ok := s.jobs.all[id]
-	if !ok {
+	job := s.jobs.last
+	if job == nil || job.ID != id {
 		return contract.Job{}, false
 	}
 	return *job, true
@@ -107,7 +109,8 @@ func (s *Server) diagRuns(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// diagRun — сохранённый отчёт как есть: тот же документ, что выдал запуск.
+// diagRun — сохранённый отчёт: тот же документ, что выдал запуск, повторно пропущенный через
+// редактор на выдаче (app.DiagRun).
 func (s *Server) diagRun(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
