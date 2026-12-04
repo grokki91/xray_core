@@ -413,10 +413,10 @@
    4. ✅ ~~**`webui` и экран состояния.**~~ Встроенные файлы по [interfaces.md](architecture/interfaces.md)
       §4 и [stack.md](architecture/stack.md) §2; вход по фрагменту ссылки; экран состояния. Тест:
       каждый ответ несёт политику содержимого и `no-store`, в файлах нет внешних адресов.
-3. **Профили.** Части (по одному PR, по порядку):
+3. ✅ ~~**Профили.**~~ Части (по одному PR, по порядку):
    1. ✅ ~~**QR в SVG.**~~ Экспортёр в `profile/export` — та же матрица `rsc.io/qr`, что у терминала;
       эталонный SVG в тестах; «SVG — позже» в [stack.md](architecture/stack.md) §2 — снять.
-   2. **API и экран.** Эндпоинты `/api/v1/profiles` по [interfaces.md](architecture/interfaces.md)
+   2. ✅ ~~**API и экран.**~~ Эндпоинты `/api/v1/profiles` по [interfaces.md](architecture/interfaces.md)
       §3 через методы профилей `app`; имя проверяет `app`, как у `cli`; вредный ввод через API —
       тесты [testing.md](testing.md) §4; ответ, когда блокировку держит команда CLI, — по ADR (класс
       `busy` в `app.Classify` вводится здесь, с первым эндпоинтом под блокировкой);

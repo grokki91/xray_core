@@ -19,6 +19,7 @@ import (
 )
 
 type uiFake struct {
+	api.App  // профили xm ui здесь не вызываются
 	startErr error
 	released bool
 }

@@ -110,12 +110,49 @@ type Change struct {
 // Службу, которую владелец остановил, транзакция не запускает: изменение вступит в силу после
 // `xm start` (ADR-0025). Срок у ctx обязателен (его требует platform).
 func (a *App) Apply(ctx context.Context, ch Change) error {
-	unlock, err := a.s.Store.Lock(ctx)
+	unlock, err := a.lock(ctx)
 	if err != nil {
-		return fmt.Errorf("блокировка: %w", err)
+		return err
 	}
 	defer unlock()
 	return a.apply(ctx, ch)
+}
+
+// ErrBusy — блокировку состояния держит другая команда, а вызов просил не ждать (NoWait).
+var ErrBusy = errors.New("другая команда xm уже меняет систему")
+
+type noWaitKey struct{}
+
+// NoWait помечает ctx: сценарий не ждёт блокировку состояния, занята — ErrBusy (API панели,
+// ADR-0049). Без пометки блокировка ждётся до срока ctx, как у команд CLI.
+func NoWait(ctx context.Context) context.Context { return context.WithValue(ctx, noWaitKey{}, true) }
+
+// IsNoWait — помечен ли ctx через NoWait.
+func IsNoWait(ctx context.Context) bool { return ctx.Value(noWaitKey{}) != nil }
+
+// busyWait — сколько вызов с NoWait пробует взять свободную блокировку: flock берётся сразу,
+// ожидание здесь — только шаг опроса platform, а не очередь за другой командой.
+const busyWait = 100 * time.Millisecond
+
+// lock берёт блокировку состояния: с NoWait — без ожидания другой команды.
+func (a *App) lock(ctx context.Context) (func(), error) {
+	if !IsNoWait(ctx) {
+		unlock, err := a.s.Store.Lock(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("блокировка: %w", err)
+		}
+		return unlock, nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, busyWait)
+	defer cancel()
+	unlock, err := a.s.Store.Lock(lctx)
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, ErrBusy
+		}
+		return nil, fmt.Errorf("блокировка: %w", err)
+	}
+	return unlock, nil
 }
 
 // apply — Apply под блокировкой, которую уже взял вызывающий (сценарий, которому решение до

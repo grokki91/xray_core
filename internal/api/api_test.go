@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -28,6 +29,77 @@ type fakeApp struct {
 	n      int
 	err    error
 	issued []string
+	// профили: имена по порядку; busy — блокировку держит команда CLI.
+	names  []string
+	busy   bool
+	waited bool // изменение профиля вызвано без app.NoWait
+	opts   app.ShareOptions
+}
+
+func (f *fakeApp) ProfileList(context.Context) (contract.Profiles, error) {
+	out := contract.Profiles{Profiles: []contract.ProfileItem{}}
+	for _, n := range f.names {
+		out.Profiles = append(out.Profiles, contract.ProfileItem{Name: n, Enabled: true})
+	}
+	return out, nil
+}
+
+// mutate — общее для изменений: без NoWait запоминает ожидание; busy — ErrBusy.
+func (f *fakeApp) mutate(ctx context.Context) error {
+	if !app.IsNoWait(ctx) {
+		f.waited = true
+	}
+	if f.busy {
+		return app.ErrBusy
+	}
+	return nil
+}
+
+// view — профиль как у app: SVG только по запросу.
+func (f *fakeApp) view(name string, o app.ShareOptions) app.ProfileView {
+	svg := ""
+	if o.SVG {
+		svg = "<svg/>"
+	}
+	return app.ProfileView{QR: "ANSIqr", Profile: contract.Profile{
+		ProfileItem: contract.ProfileItem{Name: name, Enabled: true},
+		Links:       []contract.ProfileLink{{Address: "vpn.example.com", URI: "vless://00000000-0000-4000-8000-000000000001@vpn.example.com:443#" + name}},
+		QRAddress:   "vpn.example.com", QRSVG: svg, Unfit: []contract.UnfitClient{},
+	}}
+}
+
+func (f *fakeApp) ProfileAdd(ctx context.Context, name string, o app.ShareOptions) (app.ProfileView, error) {
+	if err := f.mutate(ctx); err != nil {
+		return app.ProfileView{}, err
+	}
+	if name == "" || strings.ContainsAny(name, "/<. ") {
+		return app.ProfileView{}, fmt.Errorf("%w: имя профиля", app.ErrInput)
+	}
+	f.names = append(f.names, name)
+	return f.view(name, o), nil
+}
+
+func (f *fakeApp) ProfileShow(_ context.Context, name string, o app.ShareOptions) (app.ProfileView, error) {
+	f.opts = o
+	for _, n := range f.names {
+		if n == name {
+			return f.view(name, o), nil
+		}
+	}
+	return app.ProfileView{}, fmt.Errorf("%w: профиля нет", app.ErrInput)
+}
+
+func (f *fakeApp) ProfileRemove(ctx context.Context, name string) error {
+	if err := f.mutate(ctx); err != nil {
+		return err
+	}
+	for i, n := range f.names {
+		if n == name {
+			f.names = append(f.names[:i], f.names[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: профиля нет", app.ErrInput)
 }
 
 func (f *fakeApp) Status(context.Context) (contract.Status, error) {
@@ -273,4 +345,75 @@ func TestRefusedRequestsDoNotExtendIdle(t *testing.T) {
 			do(s, http.MethodGet, "/api/v1/status", "", nil) // без сессии
 		}
 	}
+}
+
+// Профили через API: создание, список, показ с QR в SVG и параметрами client и address, удаление;
+// изменения не ждут блокировку (app.NoWait).
+func TestProfiles(t *testing.T) {
+	f := &fakeApp{}
+	s := newServer(t, f)
+	c := withCookie(login(t, s))
+	r := do(s, http.MethodPost, "/api/v1/profiles", `{"name":"phone"}`, c)
+	var doc struct {
+		Schema contract.Schema `json:"schema"`
+		Data   struct {
+			Name  string `json:"name"`
+			QRSVG string `json:"qr_svg"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(r.body), &doc); err != nil || r.code != http.StatusCreated ||
+		doc.Schema.Name != "profile" || doc.Data.Name != "phone" || doc.Data.QRSVG != "<svg/>" || strings.Contains(r.body, "ANSIqr") {
+		t.Fatalf("создание: %d %s %v", r.code, r.body, err)
+	}
+	wantPolicy(t, "создание", r)
+	if r := do(s, http.MethodGet, "/api/v1/profiles", "", c); r.code != http.StatusOK || !strings.Contains(r.body, `"name": "phone"`) {
+		t.Fatalf("список: %d %s", r.code, r.body)
+	}
+	r = do(s, http.MethodGet, "/api/v1/profiles/phone?client=v2rayn&address=vpn.example.com", "", c)
+	if r.code != http.StatusOK || f.opts != (app.ShareOptions{Client: "v2rayn", Address: "vpn.example.com", SVG: true}) || !strings.Contains(r.body, "qr_svg") {
+		t.Fatalf("показ: %d %+v %s", r.code, f.opts, r.body)
+	}
+	if r := do(s, http.MethodDelete, "/api/v1/profiles/phone", "", c); r.code != http.StatusNoContent || len(f.names) != 0 {
+		t.Fatalf("удаление: %d %s", r.code, r.body)
+	}
+	if f.waited {
+		t.Fatal("изменение профиля ждёт блокировку: нет app.NoWait")
+	}
+}
+
+// Вредный и неверный ввод профилей — 400 до изменения; чужой метод — 405; блокировку держит
+// команда CLI — 409 app.busy; без сессии — 401 (docs/testing.md §4).
+func TestProfilesRefusals(t *testing.T) {
+	f := &fakeApp{names: []string{"phone"}}
+	s := newServer(t, f)
+	c := withCookie(login(t, s))
+	cases := []struct {
+		name, method, path, body string
+		status                   int
+		code                     string
+	}{
+		{"неизвестное поле", http.MethodPost, "/api/v1/profiles", `{"name":"a","uuid":"x"}`, 400, "api.bad_request"},
+		{"тело больше 4 КиБ", http.MethodPost, "/api/v1/profiles", `{"name":"` + strings.Repeat("a", 5000) + `"}`, 400, "api.bad_request"},
+		{"имя с путём", http.MethodPost, "/api/v1/profiles", `{"name":"../etc"}`, 400, "cli.bad_arguments"},
+		{"имя с разметкой", http.MethodPost, "/api/v1/profiles", `{"name":"<script>"}`, 400, "cli.bad_arguments"},
+		{"нет профиля", http.MethodGet, "/api/v1/profiles/nope", "", 400, "cli.bad_arguments"},
+		{"вложенный путь", http.MethodDelete, "/api/v1/profiles/a/b", "", 404, "api.not_found"},
+		{"вложенный путь показа", http.MethodGet, "/api/v1/profiles/phone/x", "", 404, "api.not_found"},
+		{"чужой параметр", http.MethodGet, "/api/v1/profiles/phone?format=json", "", 400, "api.bad_request"},
+		{"повтор параметра", http.MethodGet, "/api/v1/profiles/phone?client=a&client=b", "", 400, "api.bad_request"},
+		{"метод списка", http.MethodPut, "/api/v1/profiles", "", 405, "api.method_not_allowed"},
+		{"метод профиля", http.MethodPost, "/api/v1/profiles/phone", "", 405, "api.method_not_allowed"},
+	}
+	for _, tc := range cases {
+		wantError(t, tc.name, do(s, tc.method, tc.path, tc.body, c), tc.status, tc.code)
+	}
+	if len(f.names) != 1 {
+		t.Fatalf("отказ изменил профили: %v", f.names)
+	}
+	f.busy = true
+	wantError(t, "создание под блокировкой", do(s, http.MethodPost, "/api/v1/profiles", `{"name":"b"}`, c), 409, "app.busy")
+	wantError(t, "удаление под блокировкой", do(s, http.MethodDelete, "/api/v1/profiles/phone", "", c), 409, "app.busy")
+	wantError(t, "без сессии", do(s, http.MethodGet, "/api/v1/profiles", "", nil), 401, "api.no_session")
+	wantError(t, "создание без заголовка", do(s, http.MethodPost, "/api/v1/profiles", `{"name":"c"}`,
+		func(r *http.Request) { c(r); r.Header.Del(RequestHeader) }), 403, "api.no_request_header")
 }

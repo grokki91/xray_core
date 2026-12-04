@@ -98,7 +98,8 @@
 не установлено — `verdict` пуст). `xm install` и `xm status` заканчиваются строкой вердикта.
 Добавлено (`minor 3`): `update` — доступное обновление по итогу последней проверки (`version` — новее активной, пусто — нет; `checked` — RFC 3339, пусто — проверки не было). Схема `update` — `component` (`xray` или `xm`, `minor 1`, [ADR-0045](../adr/0045-self-update-via-staged-binary.md)), `current`, `target`, `latest` (пусто при `--to`), `range` (`min`, `max`), `in_range`, `held`, `updated`, `checked`, `unchecked` — чего контроль не доказывает. Схема `backups` — `backups[]` от старого к новому из `id`, `created` (секунды Unix), `kind` (`auto`, `manual`), `xm`, `xray` (из манифеста; пусты у повреждённого), `valid`; `xm backup --json` — тот же документ с одним созданным снимком. Схема `diag-report` — `id` (время UTC `ГГГГММДДTччммссZ`, повтор секунды — с `-N`), `vantage` (`kind`, `id`), `env` (`xm`, `xray`, `os`), `health` (вердикт прогона), `observations[]`, `findings[]`, `summary` — [diagnostics.md](../operations/diagnostics.md) §3; документ уже прошёл редактор. Схема `profiles` — `profiles[]` из `name`, `created`
 (секунды Unix), `enabled`, без секретов. Схема `profile` — те же поля и `links[]` (`address`, `uri` —
-секрет), `qr_address`, `unfit[]` (`client`, `reason`); QR в документ не входит.
+секрет), `qr_address`, `unfit[]` (`client`, `reason`); QR терминала в документ не входит. Добавлено (`minor 1`):
+`qr_svg` — QR адреса `qr_address` в SVG, только в ответе API панели (§3); в документах CLI поля нет.
 
 Ошибка аргументов при `--json` среди аргументов — документ `error` в stdout (человеку — ещё и
 текст в stderr), код 2; коды `cli.unknown_command` и `cli.bad_arguments`. Команда без
@@ -126,7 +127,14 @@
   с полем `qr_svg`.
 - Ошибка — документ `error` (§2); класс из `app.Classify`: `usage` — 400, `preflight` и
   `busy` — 409, `fail` и `rollback` — 500.
-- Блокировку `/run/xm/lock` держит другая команда — сразу 409 `app.busy`, без ожидания.
+- Блокировку `/run/xm/lock` держит другая команда — сразу 409 `app.busy`, без ожидания
+  (`app.NoWait` у запроса: свободная блокировка берётся опросом `platform` не дольше 100 мс;
+  CLI блокировку ждёт).
+- Профили: `POST /api/v1/profiles` — тело `{"name": ""}` (пусто — `profile-N`), ответ 201 —
+  схема `profile` с `qr_svg`; `DELETE` — 204; в строке запроса `GET` допустимы только `client` и
+  `address`, каждый один раз, иное — 400 `api.bad_request`. Имя проверяет `app`, как у `xm add`; путь глубже
+  `/api/v1/profiles/{name}` — 404 `api.not_found`. QR в SVG `app` строит только по запросу API
+  (`ShareOptions.SVG`).
 - Диагностика и обновление Xray — длительные операции: ответ запуска — id; ход — этап и время
   начала; итог — документ `update`, `diag-report` или `error`. Одна за раз, вторая — 409
   `app.busy`; хранятся в памяти `xm ui`. Профили — синхронно.

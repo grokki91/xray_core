@@ -308,8 +308,8 @@ type Manager interface {  // над store.State, без записи: измен
     // имя по правилу и compat.Check(client, e.Preset) — до экспортёра
     Export(p store.Profile, e export.Endpoint, client string, x export.Exporter) (export.Artifact, error)
     // ссылки на каждый адрес сервера (домен, IPv4, IPv6), QR одного из них, клиенты, которым
-    // ссылка не подойдёт; client и address необязательны
-    Share(st store.State, name, client, address string) (Share, error)
+    // ссылка не подойдёт; client и address необязательны; svg — ещё и QR в SVG (только Web UI)
+    Share(st store.State, name, client, address string, svg bool) (Share, error)
     Clients(st store.State) []ClientInfo   // таблица совместимости для пресета и ядра сервера
     NextName(st store.State) string        // profile-N для `xm add` без имени
 }
@@ -733,7 +733,7 @@ type App interface {
   `start`, `stop`, `restart` под блокировкой, после отката незавершённой транзакции, с контролем, но не
   транзакцией; `Status` — служба, версии, адреса, порт, дрейф (схема `status`). Сроки операций задаёт
   `app`. Ошибки сценариев: `ErrInput` (код 2), `ErrPreflight` с перечнем причин, `ErrInstalled`,
-  `ErrNotInstalled` (код 3). `Classify(err)` — код контракта, подсказка и класс (`usage`, `preflight`, `fail`, `rollback`, `busy`): общий перевод для `cli` и `api` ([ADR-0049](../adr/0049-web-ui-process-and-api-contract.md)). Остальные сценарии — следующие фазы.
+  `ErrNotInstalled` (код 3); `ErrBusy` — блокировку держит другая команда, а `ctx` помечен `NoWait` (код 3). `Classify(err)` — код контракта, подсказка и класс (`usage`, `preflight`, `fail`, `rollback`, `busy`): общий перевод для `cli` и `api` ([ADR-0049](../adr/0049-web-ui-process-and-api-contract.md)). Остальные сценарии — следующие фазы.
 - `Change.Edit` — изменение поверх текущего состояния, вычисляется под блокировкой транзакции
   ([ADR-0005](../adr/0005-transactions-and-rollback.md)): чтение и запись не разделены. `State` —
   для установки (`Create`), `Edit` — для изменения существующей; заданы оба — ошибка. Сценарии
@@ -773,7 +773,8 @@ type App interface {
 Локальный HTTP API для Web UI: `/api/v1`, разовый токен → сессия, проверка `Host` и `Origin`.
 Эндпоинты и контракт — [interfaces.md](interfaces.md) §3. Сервер собирает `cmd/xm`; ошибки
 переводит по классу из `app.Classify` ([ADR-0049](../adr/0049-web-ui-process-and-api-contract.md)).
-Фаза 6.
+Изменения профилей вызывает с `app.NoWait`: занятая блокировка — `app.ErrBusy` (класс `busy`, 409)
+без ожидания. Фаза 6.
 
 ### webui
 

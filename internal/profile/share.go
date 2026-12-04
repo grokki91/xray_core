@@ -33,6 +33,7 @@ type Share struct {
 	Links     []Link
 	QRAddress string
 	QR        string // для терминала, с ANSI; не для файла и журнала
+	QRSVG     string // тот же QR в SVG для Web UI, если запрошен; не для файла и журнала
 	Unfit     []Unfit
 }
 
@@ -46,8 +47,9 @@ type ClientInfo struct {
 
 // Share строит ссылки профиля name по состоянию. client — необязательный ID клиента из таблицы:
 // несовместимый клиент — ErrIncompatible без ссылок, неизвестный — ErrUnknownClient. address —
-// адрес сервера для QR; пусто — первый из порядка «домен, IPv4, IPv6».
-func (m *Manager) Share(st store.State, name, client, address string) (Share, error) {
+// адрес сервера для QR; пусто — первый из порядка «домен, IPv4, IPv6». svg — построить ещё и QR в
+// SVG (нужен только Web UI).
+func (m *Manager) Share(st store.State, name, client, address string, svg bool) (Share, error) {
 	p, err := m.Get(st, name)
 	if err != nil {
 		return Share{}, err
@@ -95,6 +97,13 @@ func (m *Manager) Share(st store.State, name, client, address string) (Share, er
 		return Share{}, err
 	}
 	sh.QRAddress, sh.QR = address, q.Text
+	if svg {
+		s, err := build(export.QRSVG{}, address)
+		if err != nil {
+			return Share{}, err
+		}
+		sh.QRSVG = s.Text
+	}
 	for _, c := range m.Clients(st) {
 		if !c.Works {
 			sh.Unfit = append(sh.Unfit, Unfit{Client: c.Name, Reason: c.Reason})

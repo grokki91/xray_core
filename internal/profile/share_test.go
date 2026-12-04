@@ -33,7 +33,7 @@ func shareState() store.State {
 // Ссылка на каждый адрес сервера в порядке «домен, IPv4, IPv6»; QR — для первого; параметры
 // ссылки берутся из состояния.
 func TestShareLinksAndQR(t *testing.T) {
-	sh, err := New().Share(shareState(), "phone", "", "")
+	sh, err := New().Share(shareState(), "phone", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,22 +59,22 @@ func TestShareLinksAndQR(t *testing.T) {
 
 func TestShareQRAddress(t *testing.T) {
 	m := New()
-	a, err := m.Share(shareState(), "phone", "", "192.0.2.10")
+	a, err := m.Share(shareState(), "phone", "", "192.0.2.10", false)
 	if err != nil || a.QRAddress != "192.0.2.10" {
 		t.Fatalf("QR для %q: %v", a.QRAddress, err)
 	}
-	b, _ := m.Share(shareState(), "phone", "", "")
+	b, _ := m.Share(shareState(), "phone", "", "", false)
 	if a.QR == b.QR {
 		t.Fatal("QR не зависит от адреса")
 	}
-	if _, err := m.Share(shareState(), "phone", "", "198.51.100.1"); !errors.Is(err, ErrInput) {
+	if _, err := m.Share(shareState(), "phone", "", "198.51.100.1", false); !errors.Is(err, ErrInput) {
 		t.Fatalf("чужой адрес: %v", err)
 	}
 }
 
 // Клиенты, которые не подключатся, названы с причиной из таблицы; это не ошибка.
 func TestShareUnfit(t *testing.T) {
-	sh, err := New().Share(shareState(), "phone", "", "")
+	sh, err := New().Share(shareState(), "phone", "", "", false)
 	if err != nil || len(sh.Unfit) != 2 {
 		t.Fatalf("несовместимые: %+v %v", sh.Unfit, err)
 	}
@@ -89,32 +89,32 @@ func TestShareUnfit(t *testing.T) {
 // неизвестный — ошибка ввода.
 func TestShareClient(t *testing.T) {
 	m := New()
-	if sh, err := m.Share(shareState(), "phone", "hiddify-5", ""); err != nil || len(sh.Links) != 3 {
+	if sh, err := m.Share(shareState(), "phone", "hiddify-5", "", false); err != nil || len(sh.Links) != 3 {
 		t.Fatalf("hiddify-5: %v", err)
 	}
-	sh, err := m.Share(shareState(), "phone", "sing-box", "")
+	sh, err := m.Share(shareState(), "phone", "sing-box", "", false)
 	if !errors.Is(err, ErrIncompatible) || !strings.Contains(err.Error(), "X25519MLKEM768") {
 		t.Fatalf("sing-box: %v", err)
 	}
 	if len(sh.Links) != 0 || sh.QR != "" {
 		t.Fatal("при отказе ссылок нет")
 	}
-	if _, err := m.Share(shareState(), "phone", "nope", ""); !errors.Is(err, ErrUnknownClient) {
+	if _, err := m.Share(shareState(), "phone", "nope", "", false); !errors.Is(err, ErrUnknownClient) {
 		t.Fatalf("неизвестный клиент: %v", err)
 	}
 }
 
 func TestShareNotFoundAndInput(t *testing.T) {
 	m := New()
-	if _, err := m.Share(shareState(), "tablet", "", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := m.Share(shareState(), "tablet", "", "", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("нет профиля: %v", err)
 	}
-	if _, err := m.Share(shareState(), "Bad Name", "", ""); !errors.Is(err, ErrInput) {
+	if _, err := m.Share(shareState(), "Bad Name", "", "", false); !errors.Is(err, ErrInput) {
 		t.Fatalf("имя: %v", err)
 	}
 	st := shareState()
 	st.Inbounds = nil
-	if _, err := m.Share(st, "phone", "", ""); err == nil {
+	if _, err := m.Share(st, "phone", "", "", false); err == nil {
 		t.Fatal("без входящего ссылку не построить")
 	}
 }
@@ -123,7 +123,7 @@ func TestShareNotFoundAndInput(t *testing.T) {
 func TestShareErrorsHaveNoSecrets(t *testing.T) {
 	st := shareState()
 	st.Inbounds[0].Reality.PublicKey = "битый"
-	_, err := New().Share(st, "phone", "", "")
+	_, err := New().Share(st, "phone", "", "", false)
 	if err == nil || strings.Contains(err.Error(), id(1)) || strings.Contains(err.Error(), "битый") {
 		t.Fatalf("ошибка %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grokki91/xray_core/internal/config"
 	"github.com/grokki91/xray_core/internal/platform"
@@ -261,5 +262,56 @@ func TestStatusHasProfilesAndClients(t *testing.T) {
 	got, err := s.app.Status(ctx(t))
 	if err != nil || got.Profiles != 1 || got.Clients == nil {
 		t.Fatalf("status: %+v %v", got, err)
+	}
+}
+
+// С NoWait изменение профиля не ждёт блокировку, которую держит другая команда: сразу ErrBusy
+// класса busy, состояние не меняется (ADR-0049). Без NoWait — ждёт до срока, как CLI.
+func TestProfileNoWaitBusy(t *testing.T) {
+	s := installed(t)
+	unlock, err := s.app.s.Store.Lock(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, addErr := s.app.ProfileAdd(NoWait(ctx(t)), "phone", ShareOptions{})
+	rmErr := s.app.ProfileRemove(NoWait(ctx(t)), "phone")
+	unlock()
+	for _, err := range []error{addErr, rmErr} {
+		if !errors.Is(err, ErrBusy) {
+			t.Fatalf("ждали ErrBusy: %v", err)
+		}
+		if c := Classify(err); c.Class != ClassBusy || c.Code != "app.busy" {
+			t.Fatalf("класс: %+v", c)
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("NoWait ждал блокировку %v", d)
+	}
+	if list, err := s.app.ProfileList(ctx(t)); err != nil || len(list.Profiles) != 0 {
+		t.Fatalf("профиль создан под чужой блокировкой: %+v %v", list, err)
+	}
+	if _, err := s.app.ProfileAdd(NoWait(ctx(t)), "phone", ShareOptions{}); err != nil {
+		t.Fatalf("свободная блокировка: %v", err)
+	}
+}
+
+// QR в SVG — только по запросу (API панели): без него документ CLI поля не несёт.
+func TestProfileShowSVG(t *testing.T) {
+	s := installed(t)
+	added, err := s.app.ProfileAdd(ctx(t), "phone", ShareOptions{SVG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{SVG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(added.QRSVG, "<svg") || !strings.HasPrefix(shown.QRSVG, "<svg") || plain.QRSVG != "" {
+		t.Fatalf("SVG: добавление %.20q, показ %.20q, без запроса %.20q", added.QRSVG, shown.QRSVG, plain.QRSVG)
 	}
 }
