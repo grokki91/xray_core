@@ -60,9 +60,10 @@ func (a *App) Update(ctx context.Context, o UpdateOptions) (contract.Update, err
 	}
 	// Одна блокировка от чтения состояния до удаления старых версий: параллельная команда не
 	// подменит активную версию между выбором и транзакцией и не потеряет выложенную (updates.md §4, шаг 1).
-	unlock, err := a.s.Store.Lock(ctx)
+	// Панель (NoWait) блокировку другой команды не ждёт.
+	unlock, err := a.lock(ctx)
 	if err != nil {
-		return contract.Update{}, fmt.Errorf("блокировка: %w", err)
+		return contract.Update{}, err
 	}
 	defer unlock()
 	if _, err := a.recover(ctx); err != nil {

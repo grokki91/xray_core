@@ -1,5 +1,5 @@
-// Панель xm: вход по разовому токену из фрагмента ссылки, экраны состояния, профилей и
-// диагностики.
+// Панель xm: вход по разовому токену из фрагмента ссылки, экраны состояния, профилей,
+// диагностики и обновления Xray.
 // Данные в страницу — только через textContent (docs/architecture/interfaces.md §4).
 "use strict";
 
@@ -231,9 +231,10 @@ const diagHealth = {
   down: "не работает",
   unknown: "не определено",
 };
-const diagStages = { local: "проверки с самого сервера" };
+// Этапы длительных операций (схема job).
+const jobStages = { local: "проверки с самого сервера", update: "обновление Xray" };
 const diagMarks = { ok: "ok", fail: "FAIL", skip: "skip", error: "ERR" };
-const diagPoll = 1000;
+const jobPoll = 1000;
 
 function item(text, cls) {
   const li = document.createElement("li");
@@ -362,33 +363,86 @@ async function loadHistory() {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// runDiag запускает диагностику и опрашивает задание до итога: diag-report или error. Закрытие
-// вкладки операцию не прерывает — её итог появится в истории.
-async function runDiag() {
-  const btn = document.getElementById("diag-run");
-  const progress = document.getElementById("diag-progress");
-  btn.disabled = true;
+// follow запускает длительную операцию (POST path) и опрашивает её задание до итога: данные
+// документа итога или исключение с его ошибкой. Ход — этап и время начала — в progress.
+// Закрытие вкладки операцию не прерывает.
+async function follow(path, progress, failure) {
+  let job = await call("POST", path);
+  const since = new Date(job.started * 1000).toLocaleTimeString();
   try {
-    let job = await call("POST", "diag/runs");
-    const since = new Date(job.started * 1000).toLocaleTimeString();
     while (job.state === "running") {
-      progress.textContent = "Идёт: " + (diagStages[job.stage] || job.stage) + ", с " + since;
-      await sleep(diagPoll);
+      progress.textContent = "Идёт: " + (jobStages[job.stage] || job.stage) + ", с " + since;
+      await sleep(jobPoll);
       job = await call("GET", "jobs/" + encodeURIComponent(job.id));
     }
+  } finally {
     progress.textContent = "";
-    if (job.state !== "done") {
-      throw (job.result && job.result.error) || { message: "диагностика не завершилась", hint: "" };
-    }
-    renderReport(job.result.data);
-    await loadHistory();
-    show("Диагностика завершена", false);
+  }
+  if (job.state !== "done") {
+    throw (job.result && job.result.error) || { message: failure, hint: "" };
+  }
+  return job.result.data;
+}
+
+// busy — на время операции кнопки экрана недоступны.
+async function busy(ids, action) {
+  const btns = ids.map((id) => document.getElementById(id));
+  btns.forEach((b) => (b.disabled = true));
+  try {
+    await action();
   } catch (e) {
-    progress.textContent = "";
     failed(e);
   } finally {
-    btn.disabled = false;
+    btns.forEach((b) => (b.disabled = false));
   }
+}
+
+// runDiag — диагностика: итог diag-report; отчёт появится и в истории.
+function runDiag() {
+  return busy(["diag-run"], async () => {
+    renderReport(await follow("diag/runs", document.getElementById("diag-progress"), "диагностика не завершилась"));
+    await loadHistory();
+    show("Диагностика завершена", false);
+  });
+}
+
+// renderUpdate — документ update (как xm update): версии, проверенный диапазон, удержание.
+function renderUpdate(u) {
+  const yes = (v) => (v ? "да" : "нет");
+  fill("update-result", [
+    // current — версия до вызова: после обновления это прежняя.
+    [u.updated ? "Была" : "Текущая", u.current],
+    ["Рекомендуемая", u.target],
+    ["Новейшая", u.latest],
+    ["Проверенный диапазон", u.range.min + " — " + u.range.max],
+    ["В диапазоне", u.target === "" ? "" : yes(u.in_range)],
+    ["Удержание", u.held ? "включено: обновление только из CLI после снятия" : ""],
+    ["Обновлено", u.updated ? "да" : ""],
+    ["Проверено", u.checked],
+    ["Не проверено", u.unchecked],
+  ]);
+  // Кнопка — только когда есть на что обновлять и версию не удерживают.
+  document.getElementById("update-run").hidden = u.updated || u.held || u.target === "" || u.target === u.current;
+}
+
+function checkUpdate() {
+  return busy(["update-check", "update-run"], async () => {
+    renderUpdate(await call("POST", "update/check"));
+    show("", false);
+  });
+}
+
+// runUpdate — обновление Xray транзакцией с контролем; провал контроля — откат, итог — ошибка
+// app.rolled_back. Перед запуском — подтверждение: служба перезапустится.
+function runUpdate() {
+  if (!confirm("Обновить Xray? Служба перезапустится, клиенты переподключатся; при провале контроля версия вернётся.")) {
+    return Promise.resolve();
+  }
+  return busy(["update-check", "update-run"], async () => {
+    renderUpdate(await follow("update", document.getElementById("update-progress"), "обновление не завершилось"));
+    render(await call("GET", "status"));
+    show("Xray обновлён", false);
+  });
 }
 
 // refresh — состояние, список профилей и история диагностики: число профилей есть в первых двух.
@@ -396,6 +450,7 @@ async function refresh() {
   render(await call("GET", "status"));
   await loadProfiles();
   await loadHistory();
+  document.getElementById("update").hidden = false;
 }
 
 async function load() {
@@ -418,6 +473,8 @@ async function start() {
   document.getElementById("refresh").addEventListener("click", load);
   document.getElementById("add").addEventListener("click", addProfile);
   document.getElementById("diag-run").addEventListener("click", runDiag);
+  document.getElementById("update-check").addEventListener("click", checkUpdate);
+  document.getElementById("update-run").addEventListener("click", runUpdate);
   await load();
 }
 

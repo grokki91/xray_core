@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/grokki91/xray_core/internal/platform"
 	"github.com/grokki91/xray_core/internal/store"
@@ -99,6 +100,35 @@ func TestUpdateValidateFailureKeepsService(t *testing.T) {
 	}
 	if got := s.snap(t); got.current != v1 || s.restarts != restarts {
 		t.Fatalf("служба тронута: %+v, перезапусков %d", got, s.restarts-restarts)
+	}
+}
+
+// С NoWait (панель) обновление и проверка не ждут блокировку, которую держит команда CLI: сразу
+// ErrBusy класса busy, без сети и без изменений (ADR-0049).
+func TestUpdateNoWaitBusy(t *testing.T) {
+	s := installedOn(t)
+	before := s.snap(t)
+	unlock, err := s.app.s.Store.Lock(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, updErr := s.app.Update(NoWait(ctx(t)), UpdateOptions{})
+	_, checkErr := s.app.Update(NoWait(ctx(t)), UpdateOptions{Check: true})
+	unlock()
+	for _, err := range []error{updErr, checkErr} {
+		if c := Classify(err); !errors.Is(err, ErrBusy) || c.Class != ClassBusy {
+			t.Fatalf("ждали ErrBusy: %v %+v", err, c)
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("NoWait ждал блокировку %v", d)
+	}
+	if s.rel.fetches != 0 || !s.snap(t).equal(before) {
+		t.Fatalf("под чужой блокировкой: загрузок %d, система изменена: %v", s.rel.fetches, !s.snap(t).equal(before))
+	}
+	if res, err := s.app.Update(NoWait(ctx(t)), UpdateOptions{}); err != nil || !res.Updated {
+		t.Fatalf("свободная блокировка: %+v %v", res, err)
 	}
 }
 

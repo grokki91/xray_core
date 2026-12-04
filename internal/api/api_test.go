@@ -37,6 +37,27 @@ type fakeApp struct {
 	// диагностика: gate держит прогон до закрытия; diagErr — его ошибка.
 	gate    chan struct{}
 	diagErr error
+	// обновление: параметры вызовов, был ли у них app.NoWait, ошибка.
+	updOpts   []app.UpdateOptions
+	updNoWait []bool
+	updErr    error
+}
+
+// upd — итог, который вернул бы app.Update.
+var upd = contract.Update{Component: contract.ComponentXray, Current: "26.10.21", Target: "26.11.9", Latest: "26.12.1",
+	Range: contract.Range{Min: "26.10.21", Max: "26.11.9"}, InRange: true, Updated: true, Checked: "2026-01-01T00:00:00Z"}
+
+func (f *fakeApp) Update(ctx context.Context, o app.UpdateOptions) (contract.Update, error) {
+	f.updOpts, f.updNoWait = append(f.updOpts, o), append(f.updNoWait, app.IsNoWait(ctx))
+	if f.gate != nil {
+		<-f.gate
+	}
+	if f.updErr != nil {
+		return contract.Update{}, f.updErr
+	}
+	res := upd
+	res.Updated = !o.Check
+	return res, nil
 }
 
 // report — документ, который вернул бы app.Diagnose.
