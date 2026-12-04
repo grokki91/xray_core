@@ -55,11 +55,16 @@ func (f *fakeApp) mutate(ctx context.Context) error {
 	return nil
 }
 
-func (f *fakeApp) view(name string) app.ProfileView {
-	return app.ProfileView{QR: "ANSIqr", QRSVG: "<svg/>", Profile: contract.Profile{
+// view — профиль как у app: SVG только по запросу.
+func (f *fakeApp) view(name string, o app.ShareOptions) app.ProfileView {
+	svg := ""
+	if o.SVG {
+		svg = "<svg/>"
+	}
+	return app.ProfileView{QR: "ANSIqr", Profile: contract.Profile{
 		ProfileItem: contract.ProfileItem{Name: name, Enabled: true},
 		Links:       []contract.ProfileLink{{Address: "vpn.example.com", URI: "vless://00000000-0000-4000-8000-000000000001@vpn.example.com:443#" + name}},
-		QRAddress:   "vpn.example.com", Unfit: []contract.UnfitClient{},
+		QRAddress:   "vpn.example.com", QRSVG: svg, Unfit: []contract.UnfitClient{},
 	}}
 }
 
@@ -71,14 +76,14 @@ func (f *fakeApp) ProfileAdd(ctx context.Context, name string, o app.ShareOption
 		return app.ProfileView{}, fmt.Errorf("%w: имя профиля", app.ErrInput)
 	}
 	f.names = append(f.names, name)
-	return f.view(name), nil
+	return f.view(name, o), nil
 }
 
 func (f *fakeApp) ProfileShow(_ context.Context, name string, o app.ShareOptions) (app.ProfileView, error) {
 	f.opts = o
 	for _, n := range f.names {
 		if n == name {
-			return f.view(name), nil
+			return f.view(name, o), nil
 		}
 	}
 	return app.ProfileView{}, fmt.Errorf("%w: профиля нет", app.ErrInput)
@@ -365,7 +370,7 @@ func TestProfiles(t *testing.T) {
 		t.Fatalf("список: %d %s", r.code, r.body)
 	}
 	r = do(s, http.MethodGet, "/api/v1/profiles/phone?client=v2rayn&address=vpn.example.com", "", c)
-	if r.code != http.StatusOK || f.opts != (app.ShareOptions{Client: "v2rayn", Address: "vpn.example.com"}) || !strings.Contains(r.body, "qr_svg") {
+	if r.code != http.StatusOK || f.opts != (app.ShareOptions{Client: "v2rayn", Address: "vpn.example.com", SVG: true}) || !strings.Contains(r.body, "qr_svg") {
 		t.Fatalf("показ: %d %+v %s", r.code, f.opts, r.body)
 	}
 	if r := do(s, http.MethodDelete, "/api/v1/profiles/phone", "", c); r.code != http.StatusNoContent || len(f.names) != 0 {
@@ -392,7 +397,8 @@ func TestProfilesRefusals(t *testing.T) {
 		{"имя с путём", http.MethodPost, "/api/v1/profiles", `{"name":"../etc"}`, 400, "cli.bad_arguments"},
 		{"имя с разметкой", http.MethodPost, "/api/v1/profiles", `{"name":"<script>"}`, 400, "cli.bad_arguments"},
 		{"нет профиля", http.MethodGet, "/api/v1/profiles/nope", "", 400, "cli.bad_arguments"},
-		{"вложенный путь", http.MethodDelete, "/api/v1/profiles/a/b", "", 400, "cli.bad_arguments"},
+		{"вложенный путь", http.MethodDelete, "/api/v1/profiles/a/b", "", 404, "api.not_found"},
+		{"вложенный путь показа", http.MethodGet, "/api/v1/profiles/phone/x", "", 404, "api.not_found"},
 		{"чужой параметр", http.MethodGet, "/api/v1/profiles/phone?format=json", "", 400, "api.bad_request"},
 		{"повтор параметра", http.MethodGet, "/api/v1/profiles/phone?client=a&client=b", "", 400, "api.bad_request"},
 		{"метод списка", http.MethodPut, "/api/v1/profiles", "", 405, "api.method_not_allowed"},

@@ -23,7 +23,7 @@ func TestLinkAndClientCarrySameParameters(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st := stateOf("phone")
 			st.Server.Addresses = addrs
-			share, err := profile.New().Share(st, "phone", "", "")
+			share, err := profile.New().Share(st, "phone", "", "", false)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -192,7 +192,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/profiles":
 		s.profiles(w, r)
 	default:
-		if name, ok := strings.CutPrefix(r.URL.Path, "/api/v1/profiles/"); ok {
+		// Вложенный путь — не имя профиля, а несуществующий адрес API.
+		if name, ok := strings.CutPrefix(r.URL.Path, "/api/v1/profiles/"); ok && !strings.Contains(name, "/") {
 			s.profile(w, r, name)
 			return
 		}
@@ -221,7 +222,7 @@ func (s *Server) profiles(w http.ResponseWriter, r *http.Request) {
 			s.refuse(w, http.StatusBadRequest, "api.bad_request", err.Error())
 			return
 		}
-		v, err := s.c.App.ProfileAdd(app.NoWait(r.Context()), req.Name, app.ShareOptions{})
+		v, err := s.c.App.ProfileAdd(app.NoWait(r.Context()), req.Name, app.ShareOptions{SVG: true})
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -262,7 +263,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request, name string) {
 // shareOptions — параметры строки запроса: только client и address, каждый не больше раза.
 func shareOptions(r *http.Request) (app.ShareOptions, error) {
 	q := r.URL.Query()
-	var o app.ShareOptions
+	o := app.ShareOptions{SVG: true}
 	for k, v := range q {
 		if len(v) != 1 {
 			return o, errors.New("параметр запроса повторён")
@@ -281,9 +282,7 @@ func shareOptions(r *http.Request) (app.ShareOptions, error) {
 
 // writeProfile — документ profile с QR в SVG (ADR-0049); QR терминала в ответ не входит.
 func (s *Server) writeProfile(w http.ResponseWriter, status int, v app.ProfileView) {
-	p := v.Profile
-	p.QRSVG = v.QRSVG
-	s.write(w, status, contract.New(s.c.Version, s.c.Now(), p))
+	s.write(w, status, contract.New(s.c.Version, s.c.Now(), v.Profile))
 }
 
 // touch продлевает срок без запросов. Его продлевают только запросы с сессией и успешный вход:

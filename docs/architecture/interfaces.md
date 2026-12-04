@@ -132,7 +132,9 @@
   CLI блокировку ждёт).
 - Профили: `POST /api/v1/profiles` — тело `{"name": ""}` (пусто — `profile-N`), ответ 201 —
   схема `profile` с `qr_svg`; `DELETE` — 204; в строке запроса `GET` допустимы только `client` и
-  `address`, каждый один раз, иное — 400 `api.bad_request`. Имя проверяет `app`, как у `xm add`.
+  `address`, каждый один раз, иное — 400 `api.bad_request`. Имя проверяет `app`, как у `xm add`; путь глубже
+  `/api/v1/profiles/{name}` — 404 `api.not_found`. QR в SVG `app` строит только по запросу API
+  (`ShareOptions.SVG`).
 - Диагностика и обновление Xray — длительные операции: ответ запуска — id; ход — этап и время
   начала; итог — документ `update`, `diag-report` или `error`. Одна за раз, вторая — 409
   `app.busy`; хранятся в памяти `xm ui`. Профили — синхронно.

@@ -296,17 +296,22 @@ func TestProfileNoWaitBusy(t *testing.T) {
 	}
 }
 
-// Показ профиля несёт QR в SVG для панели; в документ CLI он не входит.
+// QR в SVG — только по запросу (API панели): без него документ CLI поля не несёт.
 func TestProfileShowSVG(t *testing.T) {
 	s := installed(t)
-	if _, err := s.app.ProfileAdd(ctx(t), "phone", ShareOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	v, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{})
+	added, err := s.app.ProfileAdd(ctx(t), "phone", ShareOptions{SVG: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(v.QRSVG, "<svg") || v.Profile.QRSVG != "" {
-		t.Fatalf("SVG: %.40q, в документе: %.40q", v.QRSVG, v.Profile.QRSVG)
+	plain, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{SVG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(added.QRSVG, "<svg") || !strings.HasPrefix(shown.QRSVG, "<svg") || plain.QRSVG != "" {
+		t.Fatalf("SVG: добавление %.20q, показ %.20q, без запроса %.20q", added.QRSVG, shown.QRSVG, plain.QRSVG)
 	}
 }

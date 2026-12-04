@@ -29,7 +29,7 @@ type UnfitClient struct {
 
 // Profile — данные схемы profile: профиль со ссылками (`xm add`, `xm show`). Содержит секреты:
 // печатают его только команды, чьё назначение — их показать. QR терминала в документ не входит;
-// QRSVG (minor 1) заполняет только API панели, в документах CLI поля нет.
+// QRSVG (minor 1) app заполняет только по запросу API панели, в документах CLI поля нет.
 type Profile struct {
 	ProfileItem
 	Links []ProfileLink `json:"links"`

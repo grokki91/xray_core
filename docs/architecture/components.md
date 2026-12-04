@@ -308,8 +308,8 @@ type Manager interface {  // над store.State, без записи: измен
     // имя по правилу и compat.Check(client, e.Preset) — до экспортёра
     Export(p store.Profile, e export.Endpoint, client string, x export.Exporter) (export.Artifact, error)
     // ссылки на каждый адрес сервера (домен, IPv4, IPv6), QR одного из них, клиенты, которым
-    // ссылка не подойдёт; client и address необязательны
-    Share(st store.State, name, client, address string) (Share, error)
+    // ссылка не подойдёт; client и address необязательны; svg — ещё и QR в SVG (только Web UI)
+    Share(st store.State, name, client, address string, svg bool) (Share, error)
     Clients(st store.State) []ClientInfo   // таблица совместимости для пресета и ядра сервера
     NextName(st store.State) string        // profile-N для `xm add` без имени
 }

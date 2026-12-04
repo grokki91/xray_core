@@ -18,8 +18,12 @@ const profileTimeout = 2 * time.Minute
 var ErrIncompatible = profile.ErrIncompatible
 
 // ShareOptions — как показать профиль: для какого клиента проверить совместимость (пусто — не
-// проверять) и для какого адреса сервера построить QR (пусто — первый).
-type ShareOptions struct{ Client, Address string }
+// проверять), для какого адреса сервера построить QR (пусто — первый) и нужен ли QR в SVG
+// (Profile.QRSVG; просит только API панели, документ CLI его не несёт).
+type ShareOptions struct {
+	Client, Address string
+	SVG             bool
+}
 
 // ProfileView — профиль со ссылками и QR. Содержит секреты: получают его только команды, чьё
 // назначение — их показать (`install`, `add`, `show`).
@@ -27,8 +31,6 @@ type ProfileView struct {
 	contract.Profile
 	// QR — для терминала, с ANSI; в машинный документ не входит, в файл и журнал не пишется.
 	QR string
-	// QRSVG — тот же QR в SVG для Web UI; в документ CLI не входит.
-	QRSVG string
 }
 
 // profileErr сводит ошибки profile к ErrInput (код 2), сохраняя причину. Несовместимый клиент —
@@ -69,7 +71,7 @@ func (a *App) ProfileAdd(ctx context.Context, name string, o ShareOptions) (Prof
 		if err != nil {
 			return st, profileErr(err)
 		}
-		sh, err := a.s.Profile.Share(st, p.Name, o.Client, o.Address)
+		sh, err := a.s.Profile.Share(st, p.Name, o.Client, o.Address, o.SVG)
 		if err != nil {
 			return st, profileErr(err)
 		}
@@ -84,8 +86,8 @@ func (a *App) ProfileAdd(ctx context.Context, name string, o ShareOptions) (Prof
 
 // newView собирает документ профиля из состояния и ссылок.
 func newView(p store.Profile, sh profile.Share) ProfileView {
-	v := ProfileView{QR: sh.QR, QRSVG: sh.QRSVG, Profile: contract.Profile{
-		ProfileItem: item(p), Links: []contract.ProfileLink{}, QRAddress: sh.QRAddress, Unfit: []contract.UnfitClient{},
+	v := ProfileView{QR: sh.QR, Profile: contract.Profile{
+		ProfileItem: item(p), Links: []contract.ProfileLink{}, QRAddress: sh.QRAddress, QRSVG: sh.QRSVG, Unfit: []contract.UnfitClient{},
 	}}
 	for _, l := range sh.Links {
 		v.Links = append(v.Links, contract.ProfileLink{Address: l.Address, URI: l.URI})
@@ -139,7 +141,7 @@ func (a *App) ProfileShow(_ context.Context, name string, o ShareOptions) (Profi
 	if err != nil {
 		return ProfileView{}, profileErr(err)
 	}
-	sh, err := a.s.Profile.Share(st, name, o.Client, o.Address)
+	sh, err := a.s.Profile.Share(st, name, o.Client, o.Address, o.SVG)
 	if err != nil {
 		return ProfileView{}, profileErr(err)
 	}
