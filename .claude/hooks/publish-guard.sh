@@ -140,7 +140,12 @@ case $tool in
       if api_pr_create "$cmd_raw" || api_issue_write "$cmd_raw" || api_issue_create "$cmd_raw"; then
         api_pr=1
       elif ! api_pr_get "$cmd_raw"; then
-        owner_only "запись в PR через gh api (можно только черновик PR или создание и запись в issue фазы из docs/roadmap.md §1 по форме из publish-guard.sh)"
+        # Отказ называет обе разрешённые формы: чтение не в той форме иначе выглядит запретом.
+        printf '%s\n' "publish-guard: gh api к PR и issue — только в одной из форм (ADR-0018, ADR-0047, ADR-0048):" \
+          "- чтение — отдельный вызов «gh api -X GET АДРЕС [--jq '…']»: без ; | && > и подстановок вне кавычек;" \
+          "- запись — черновик PR или создание и запись в issue фазы из docs/roadmap.md §1 строкой по форме из" \
+          "  publish-guard.sh, без --jq и перенаправлений; остальное — только владелец." >&2
+        exit 2
       fi
     fi
     [[ $cmd =~ ${gh}alias[[:space:]] ]] && owner_only "gh alias"
