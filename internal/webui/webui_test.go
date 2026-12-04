@@ -100,3 +100,19 @@ func TestPageResourcesExist(t *testing.T) {
 		}
 	}
 }
+
+// Каждый элемент, который ищет app.js, есть в странице: опечатка в id или забытая разметка
+// экрана иначе видна только в браузере — исключением на null.
+func TestScriptElementsExist(t *testing.T) {
+	page := get(t, http.MethodGet, "/").Body.String()
+	script := get(t, http.MethodGet, "/app.js").Body.String()
+	ids := regexp.MustCompile(`getElementById\("([^"]+)"\)`).FindAllStringSubmatch(script, -1)
+	if len(ids) == 0 {
+		t.Fatal("app.js не ищет элементов")
+	}
+	for _, m := range ids {
+		if !strings.Contains(page, `id="`+m[1]+`"`) {
+			t.Errorf("в index.html нет id=%q", m[1])
+		}
+	}
+}
