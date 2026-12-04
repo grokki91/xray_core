@@ -21,7 +21,6 @@ const (
 // Хранится только последняя — завершённые не копятся до выхода xm ui.
 type jobs struct {
 	mu   sync.Mutex
-	wg   sync.WaitGroup
 	next int
 	busy bool
 	last *contract.Job
@@ -36,13 +35,15 @@ func (s *Server) start(kind, stage string, run func(context.Context) (contract.E
 	if j.busy {
 		return contract.Job{}, app.ErrBusy
 	}
+	if !s.work.begin() {
+		return contract.Job{}, app.ErrBusy
+	}
 	j.busy = true
 	j.next++
 	job := &contract.Job{ID: strconv.Itoa(j.next), Kind: kind, State: jobRunning, Stage: stage, Started: s.c.Now().Unix()}
 	j.last = job
-	j.wg.Add(1)
 	go func() {
-		defer j.wg.Done()
+		defer s.work.end()
 		env, err := run(context.Background())
 		state := jobDone
 		if err != nil {

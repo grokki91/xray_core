@@ -32,8 +32,13 @@ const (
 	IdleTimeout = 30 * time.Minute
 	// maxBody — предел тела запроса (ADR-0049).
 	maxBody = 4 << 10
-	// shutdownTimeout — сколько ждать незавершённые ответы при выходе.
+	// shutdownTimeout — сколько ждать незавершённые ответы при выходе; изменения системы выход
+	// ждёт до итога сверх этого срока (inflight).
 	shutdownTimeout = 10 * time.Second
+	// readTimeout — срок чтения запроса целиком: медленно присылаемое тело не держит соединение.
+	readTimeout = 30 * time.Second
+	// connIdleTimeout — срок простоя соединения между запросами.
+	connIdleTimeout = time.Minute
 	// ContentPolicy — политика содержимого каждого ответа: только собственные скрипты, стили,
 	// картинки и запросы; без встроенного кода, форм, базового адреса и показа в чужой рамке.
 	ContentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
@@ -81,6 +86,38 @@ type Server struct {
 	sessions map[string]bool
 	activity chan struct{}
 	jobs     jobs
+	work     inflight
+	// сроки сервера; в тестах — короче.
+	readTimeout, shutdownTimeout time.Duration
+}
+
+// inflight — изменения системы, которые выход xm ui ждёт до итога или отката: синхронные
+// транзакции профилей и длительные операции (ADR-0049). После выхода новые не начинаются.
+type inflight struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+// begin учитывает изменение; false — xm ui уже выходит.
+func (w *inflight) begin() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	w.wg.Add(1)
+	return true
+}
+
+func (w *inflight) end() { w.wg.Done() }
+
+// close запрещает новые изменения и ждёт идущие.
+func (w *inflight) close() {
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	w.wg.Wait()
 }
 
 // New создаёт API и разовый токен.
@@ -103,6 +140,9 @@ func New(c Config) (*Server, error) {
 		sessions: map[string]bool{},
 		activity: make(chan struct{}, 1),
 		jobs:     jobs{},
+
+		readTimeout:     readTimeout,
+		shutdownTimeout: shutdownTimeout,
 	}, nil
 }
 
@@ -118,6 +158,8 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	srv := &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       s.readTimeout,
+		IdleTimeout:       connIdleTimeout,
 		ErrorLog:          log.New(io.Discard, "", 0), // в тексте ошибок сервера бывают заголовки
 	}
 	done := make(chan error, 1)
@@ -135,16 +177,18 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 		case <-ctx.Done():
 		case <-idle.C:
 		case err := <-done:
+			// Слушатель отказал — идущие изменения всё равно доходят до итога.
+			s.work.close()
 			return err
 		}
 		break
 	}
-	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	sctx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 	defer cancel()
 	err := srv.Shutdown(sctx)
 	<-done
-	// Идущая операция доходит до конца под своим сроком (ADR-0049).
-	s.jobs.wg.Wait()
+	// Идущие изменения доходят до итога под своим сроком (ADR-0049).
+	s.work.close()
 	return err
 }
 
@@ -246,7 +290,12 @@ func (s *Server) profiles(w http.ResponseWriter, r *http.Request) {
 			s.refuse(w, http.StatusBadRequest, "api.bad_request", err.Error())
 			return
 		}
-		v, err := s.c.App.ProfileAdd(app.NoWait(r.Context()), req.Name, app.ShareOptions{SVG: true})
+		if !s.work.begin() {
+			s.fail(w, app.ErrBusy)
+			return
+		}
+		defer s.work.end()
+		v, err := s.c.App.ProfileAdd(change(r), req.Name, app.ShareOptions{SVG: true})
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -274,7 +323,12 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request, name string) {
 		}
 		s.writeProfile(w, http.StatusOK, v)
 	case http.MethodDelete:
-		if err := s.c.App.ProfileRemove(app.NoWait(r.Context()), name); err != nil {
+		if !s.work.begin() {
+			s.fail(w, app.ErrBusy)
+			return
+		}
+		defer s.work.end()
+		if err := s.c.App.ProfileRemove(change(r), name); err != nil {
 			s.fail(w, err)
 			return
 		}
@@ -283,6 +337,10 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request, name string) {
 		s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
 	}
 }
+
+// change — контекст изменения профиля: блокировку не ждёт (ADR-0049), обрыв соединения его не
+// отменяет — транзакция доходит до итога, срок задаёт сценарий app.
+func change(r *http.Request) context.Context { return app.NoWait(context.WithoutCancel(r.Context())) }
 
 // shareOptions — параметры строки запроса: только client и address, каждый не больше раза.
 func shareOptions(r *http.Request) (app.ShareOptions, error) {

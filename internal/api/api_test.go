@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,9 @@ type fakeApp struct {
 	updOpts   []app.UpdateOptions
 	updNoWait []bool
 	updErr    error
+	// изменение профиля: entered получает его контекст, hold держит до закрытия.
+	entered chan context.Context
+	hold    chan struct{}
 }
 
 // upd — итог, который вернул бы app.Update.
@@ -97,6 +101,10 @@ func (f *fakeApp) ProfileList(context.Context) (contract.Profiles, error) {
 func (f *fakeApp) mutate(ctx context.Context) error {
 	if !app.IsNoWait(ctx) {
 		f.waited = true
+	}
+	if f.entered != nil {
+		f.entered <- ctx
+		<-f.hold
 	}
 	if f.busy {
 		return app.ErrBusy
@@ -465,4 +473,142 @@ func TestProfilesRefusals(t *testing.T) {
 	wantError(t, "без сессии", do(s, http.MethodGet, "/api/v1/profiles", "", nil), 401, "api.no_session")
 	wantError(t, "создание без заголовка", do(s, http.MethodPost, "/api/v1/profiles", `{"name":"c"}`,
 		func(r *http.Request) { c(r); r.Header.Del(RequestHeader) }), 403, "api.no_request_header")
+}
+
+// serve запускает s на петле; cancel — Ctrl-C, done закрывается по выходе Serve.
+func serve(t *testing.T, s *Server) (addr string, cancel func(), done chan struct{}) {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done = make(chan struct{})
+	go func() { s.Serve(ctx, l); close(done) }()
+	return l.Addr().String(), cancel, done
+}
+
+// addProfile — настоящий HTTP-запрос создания профиля через соединение с addr.
+func addProfile(ctx context.Context, addr string, c *http.Cookie) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/api/v1/profiles", strings.NewReader(`{"name":"phone"}`))
+	if err != nil {
+		return
+	}
+	r.Host = fmt.Sprintf("127.0.0.1:%d", port)
+	r.Header.Set(RequestHeader, "1")
+	r.Header.Set("Content-Type", "application/json")
+	r.AddCookie(c)
+	if res, err := http.DefaultClient.Do(r); err == nil {
+		res.Body.Close()
+	}
+}
+
+func entered(t *testing.T, f *fakeApp) context.Context {
+	t.Helper()
+	select {
+	case ctx := <-f.entered:
+		return ctx
+	case <-time.After(5 * time.Second):
+		t.Fatal("изменение профиля не началось")
+		return nil
+	}
+}
+
+// Ctrl-C во время создания профиля ждёт итога транзакции, даже дольше срока остановки сервера
+// (ADR-0049); после выхода новые изменения не начинаются.
+func TestServeWaitsForProfileChange(t *testing.T) {
+	f := &fakeApp{entered: make(chan context.Context, 1), hold: make(chan struct{})}
+	s := newServer(t, f)
+	s.shutdownTimeout = 20 * time.Millisecond
+	c := login(t, s)
+	addr, cancel, done := serve(t, s)
+	go addProfile(context.Background(), addr, c)
+	entered(t, f)
+	cancel()
+	select {
+	case <-done:
+		t.Fatal("xm ui вышел посреди транзакции профиля")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(f.hold)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("xm ui не вышел после транзакции")
+	}
+	f.entered = nil
+	wantError(t, "создание после выхода", do(s, http.MethodPost, "/api/v1/profiles", `{"name":"late"}`, withCookie(c)), 409, "app.busy")
+	wantError(t, "диагностика после выхода", do(s, http.MethodPost, "/api/v1/diag/runs", "", withCookie(c)), 409, "app.busy")
+	wantError(t, "обновление после выхода", do(s, http.MethodPost, "/api/v1/update", "", withCookie(c)), 409, "app.busy")
+	if len(f.names) != 1 {
+		t.Fatalf("профили: %v", f.names)
+	}
+}
+
+// Обрыв соединения (закрыта вкладка, упал туннель) транзакцию профиля не отменяет.
+func TestProfileChangeSurvivesDisconnect(t *testing.T) {
+	f := &fakeApp{entered: make(chan context.Context, 1), hold: make(chan struct{})}
+	s := newServer(t, f)
+	c := login(t, s)
+	addr, cancel, done := serve(t, s)
+	rctx, drop := context.WithCancel(context.Background())
+	go addProfile(rctx, addr, c)
+	ctx := entered(t, f)
+	drop()
+	select {
+	case <-ctx.Done():
+		t.Error("обрыв соединения отменил транзакцию профиля")
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(f.hold)
+	cancel()
+	<-done
+}
+
+// Тело, присылаемое медленно, не держит соединение дольше срока чтения запроса.
+func TestSlowBodyCut(t *testing.T) {
+	s := newServer(t, &fakeApp{})
+	s.readTimeout, s.shutdownTimeout = 100*time.Millisecond, 20*time.Millisecond
+	addr, cancel, done := serve(t, s)
+	defer func() { cancel(); <-done }()
+	conn, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /api/v1/session HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n%s: 1\r\n"+
+		"Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{", port, RequestHeader)
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, err = io.ReadAll(conn)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatal("соединение с медленным телом не закрыто")
+	}
+}
+
+// Отказ слушателя тоже ждёт идущую транзакцию профиля.
+func TestServeListenerFailureWaits(t *testing.T) {
+	f := &fakeApp{entered: make(chan context.Context, 1), hold: make(chan struct{})}
+	s := newServer(t, f)
+	c := login(t, s)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { s.Serve(context.Background(), l); close(done) }()
+	go addProfile(context.Background(), l.Addr().String(), c)
+	entered(t, f)
+	l.Close()
+	select {
+	case <-done:
+		t.Fatal("xm ui вышел посреди транзакции профиля при отказе слушателя")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(f.hold)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("xm ui не вышел после транзакции")
+	}
 }
