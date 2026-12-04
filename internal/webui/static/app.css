@@ -42,3 +42,24 @@ button {
   font: inherit;
   padding: 0.25rem 0.75rem;
 }
+ul {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+li {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+li code {
+  overflow-wrap: anywhere;
+}
+#qr svg {
+  background: #fff;
+  height: auto;
+  max-width: 18rem;
+  width: 100%;
+}

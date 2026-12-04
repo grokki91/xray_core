@@ -10,6 +10,7 @@ const (
 	ClassPreflight Class = "preflight" // предусловия не выполнены: код 3, HTTP 409
 	ClassFail      Class = "fail"      // сбой, система не изменена или возвращена: код 1, HTTP 500
 	ClassRollback  Class = "rollback"  // откат не удался: код 5, HTTP 500
+	ClassBusy      Class = "busy"      // блокировку держит другая команда: код 3, HTTP 409
 )
 
 // Classified — машинный вид ошибки сценария: класс, стабильный код контракта и подсказка
@@ -23,6 +24,8 @@ type Classified struct {
 func Classify(err error) Classified {
 	var pe *PreflightError
 	switch {
+	case errors.Is(err, ErrBusy):
+		return Classified{ClassBusy, "app.busy", "дождитесь окончания другой команды xm и повторите"}
 	case errors.Is(err, ErrInput):
 		return Classified{ClassUsage, "cli.bad_arguments", "справка по команде: xm <команда> -h"}
 	case errors.As(err, &pe):

@@ -227,6 +227,7 @@ func fail(e Env, asJSON bool, err error) int {
 	c := app.Classify(err)
 	exit := map[app.Class]int{
 		app.ClassUsage: exitUsage, app.ClassPreflight: exitPreflight, app.ClassFail: exitFail, app.ClassRollback: exitRollback,
+		app.ClassBusy: exitPreflight,
 	}[c.Class]
 	code, hint := c.Code, c.Hint
 	msg := e.Redact(quote(err.Error()))

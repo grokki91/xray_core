@@ -27,6 +27,8 @@ type ProfileView struct {
 	contract.Profile
 	// QR — для терминала, с ANSI; в машинный документ не входит, в файл и журнал не пишется.
 	QR string
+	// QRSVG — тот же QR в SVG для Web UI; в документ CLI не входит.
+	QRSVG string
 }
 
 // profileErr сводит ошибки profile к ErrInput (код 2), сохраняя причину. Несовместимый клиент —
@@ -82,7 +84,7 @@ func (a *App) ProfileAdd(ctx context.Context, name string, o ShareOptions) (Prof
 
 // newView собирает документ профиля из состояния и ссылок.
 func newView(p store.Profile, sh profile.Share) ProfileView {
-	v := ProfileView{QR: sh.QR, Profile: contract.Profile{
+	v := ProfileView{QR: sh.QR, QRSVG: sh.QRSVG, Profile: contract.Profile{
 		ProfileItem: item(p), Links: []contract.ProfileLink{}, QRAddress: sh.QRAddress, Unfit: []contract.UnfitClient{},
 	}}
 	for _, l := range sh.Links {

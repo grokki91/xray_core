@@ -45,6 +45,10 @@ type App interface {
 	Status(ctx context.Context) (contract.Status, error)
 	// UISecret — новый разовый токен или идентификатор сессии, известный редактору.
 	UISecret() (string, error)
+	ProfileList(ctx context.Context) (contract.Profiles, error)
+	ProfileAdd(ctx context.Context, name string, o app.ShareOptions) (app.ProfileView, error)
+	ProfileShow(ctx context.Context, name string, o app.ShareOptions) (app.ProfileView, error)
+	ProfileRemove(ctx context.Context, name string) error
 }
 
 // Config — то, что собирает cmd/xm.
@@ -185,9 +189,101 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.write(w, http.StatusOK, contract.New(s.c.Version, s.c.Now(), st))
+	case "/api/v1/profiles":
+		s.profiles(w, r)
 	default:
+		if name, ok := strings.CutPrefix(r.URL.Path, "/api/v1/profiles/"); ok {
+			s.profile(w, r, name)
+			return
+		}
 		s.refuse(w, http.StatusNotFound, "api.not_found", "нет такого адреса API")
 	}
+}
+
+type addRequest struct {
+	Name string `json:"name"`
+}
+
+// profiles — список (GET) и создание (POST). Создание не ждёт блокировку состояния: её держит
+// команда CLI — 409 app.busy (ADR-0049). Имя проверяет app, как у xm add.
+func (s *Server) profiles(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		ps, err := s.c.App.ProfileList(r.Context())
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.write(w, http.StatusOK, contract.New(s.c.Version, s.c.Now(), ps))
+	case http.MethodPost:
+		var req addRequest
+		if err := decode(r, &req); err != nil {
+			s.refuse(w, http.StatusBadRequest, "api.bad_request", err.Error())
+			return
+		}
+		v, err := s.c.App.ProfileAdd(app.NoWait(r.Context()), req.Name, app.ShareOptions{})
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.writeProfile(w, http.StatusCreated, v)
+	default:
+		s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
+	}
+}
+
+// profile — ссылки и QR профиля (GET; client и address — аналоги --client и --address) и
+// удаление (DELETE, без ожидания блокировки).
+func (s *Server) profile(w http.ResponseWriter, r *http.Request, name string) {
+	switch r.Method {
+	case http.MethodGet:
+		o, err := shareOptions(r)
+		if err != nil {
+			s.refuse(w, http.StatusBadRequest, "api.bad_request", err.Error())
+			return
+		}
+		v, err := s.c.App.ProfileShow(r.Context(), name, o)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.writeProfile(w, http.StatusOK, v)
+	case http.MethodDelete:
+		if err := s.c.App.ProfileRemove(app.NoWait(r.Context()), name); err != nil {
+			s.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		s.refuse(w, http.StatusMethodNotAllowed, "api.method_not_allowed", "метод не поддерживается")
+	}
+}
+
+// shareOptions — параметры строки запроса: только client и address, каждый не больше раза.
+func shareOptions(r *http.Request) (app.ShareOptions, error) {
+	q := r.URL.Query()
+	var o app.ShareOptions
+	for k, v := range q {
+		if len(v) != 1 {
+			return o, errors.New("параметр запроса повторён")
+		}
+		switch k {
+		case "client":
+			o.Client = v[0]
+		case "address":
+			o.Address = v[0]
+		default:
+			return o, errors.New("неизвестный параметр запроса: допустимы client и address")
+		}
+	}
+	return o, nil
+}
+
+// writeProfile — документ profile с QR в SVG (ADR-0049); QR терминала в ответ не входит.
+func (s *Server) writeProfile(w http.ResponseWriter, status int, v app.ProfileView) {
+	p := v.Profile
+	p.QRSVG = v.QRSVG
+	s.write(w, status, contract.New(s.c.Version, s.c.Now(), p))
 }
 
 // touch продлевает срок без запросов. Его продлевают только запросы с сессией и успешный вход:
@@ -281,6 +377,7 @@ var statusOf = map[app.Class]int{
 	app.ClassPreflight: http.StatusConflict,
 	app.ClassFail:      http.StatusInternalServerError,
 	app.ClassRollback:  http.StatusInternalServerError,
+	app.ClassBusy:      http.StatusConflict,
 }
 
 // fail отвечает документом error по классу ошибки сценария; текст — через редактор.

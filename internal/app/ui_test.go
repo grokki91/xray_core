@@ -53,6 +53,7 @@ func TestClassify(t *testing.T) {
 		ErrNotInstalled:   {Class: ClassPreflight, Code: "app.not_installed"},
 		ErrRolledBack:     {Class: ClassFail, Code: "app.rolled_back"},
 		ErrRollbackFailed: {Class: ClassRollback, Code: "app.rollback_failed"},
+		ErrBusy:           {Class: ClassBusy, Code: "app.busy"},
 		errors.New("x"):   {Class: ClassFail, Code: "app.failed"},
 	} {
 		if got := Classify(err); got.Class != want.Class || got.Code != want.Code || got.Hint == "" {

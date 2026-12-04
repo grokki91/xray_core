@@ -1,4 +1,4 @@
-// Панель xm: вход по разовому токену из фрагмента ссылки и экран состояния.
+// Панель xm: вход по разовому токену из фрагмента ссылки, экраны состояния и профилей.
 // Данные в страницу — только через textContent (docs/architecture/interfaces.md §4).
 "use strict";
 
@@ -114,9 +114,123 @@ function render(st) {
   document.getElementById("status").hidden = false;
 }
 
+function button(text, action) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  b.addEventListener("click", action);
+  return b;
+}
+
+function failed(e) {
+  show(e.message + (e.hint ? " — " + e.hint : ""), true);
+}
+
+// svg — QR с сервера: готовый SVG разбирается как документ SVG и переносится узлами, без вставки
+// разметки строкой; скрипты в нём политика содержимого не пустит.
+function svg(text) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.localName !== "svg" || doc.getElementsByTagName("parsererror").length > 0) {
+    throw { message: "QR не прочитан", hint: "" };
+  }
+  return document.importNode(root, true);
+}
+
+// renderProfile — ссылки профиля с копированием, QR и клиенты, которым ссылка не подойдёт.
+function renderProfile(p) {
+  document.getElementById("profile-name").textContent = p.name;
+  const links = document.getElementById("links");
+  links.replaceChildren();
+  for (const l of p.links) {
+    const li = document.createElement("li");
+    const code = document.createElement("code");
+    code.textContent = l.uri;
+    li.append(l.address + ": ", code, button("Копировать", () => {
+      navigator.clipboard.writeText(l.uri).then(() => show("Ссылка скопирована", false), failed);
+    }));
+    links.append(li);
+  }
+  document.getElementById("qr-address").textContent = "QR для адреса " + p.qr_address;
+  document.getElementById("qr").replaceChildren(svg(p.qr_svg));
+  const unfit = document.getElementById("unfit");
+  unfit.replaceChildren();
+  for (const u of p.unfit) {
+    const li = document.createElement("li");
+    li.textContent = "Не подключится: " + u.client + " (" + u.reason + ")";
+    unfit.append(li);
+  }
+  document.getElementById("profile").hidden = false;
+}
+
+async function openProfile(name) {
+  try {
+    renderProfile(await call("GET", "profiles/" + encodeURIComponent(name)));
+    show("", false);
+  } catch (e) {
+    failed(e);
+  }
+}
+
+// removeProfile — удаление с подтверждением: клиент с этим ключом перестанет подключаться.
+async function removeProfile(name) {
+  if (!confirm("Удалить профиль «" + name + "»? Клиенты с его ссылкой перестанут подключаться.")) {
+    return;
+  }
+  try {
+    await call("DELETE", "profiles/" + encodeURIComponent(name));
+    if (document.getElementById("profile-name").textContent === name) {
+      document.getElementById("profile").hidden = true;
+    }
+    await refresh();
+    show("Профиль «" + name + "» удалён", false);
+  } catch (e) {
+    failed(e);
+  }
+}
+
+async function addProfile() {
+  const input = document.getElementById("new-name");
+  try {
+    const p = await call("POST", "profiles", { name: input.value.trim() });
+    input.value = "";
+    renderProfile(p);
+    await refresh();
+    show("Профиль «" + p.name + "» создан", false);
+  } catch (e) {
+    failed(e);
+  }
+}
+
+// loadProfiles — список профилей (как xm list) с действиями.
+async function loadProfiles() {
+  const list = document.getElementById("profile-list");
+  const ps = (await call("GET", "profiles")).profiles;
+  list.replaceChildren();
+  for (const p of ps) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = p.name + (p.enabled ? "" : " (выключен)");
+    li.append(name, button("Показать", () => openProfile(p.name)), button("Удалить", () => removeProfile(p.name)));
+    list.append(li);
+  }
+  if (ps.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "Профилей нет";
+    list.append(li);
+  }
+  document.getElementById("profiles").hidden = false;
+}
+
+// refresh — состояние и список профилей: число профилей есть в обоих.
+async function refresh() {
+  render(await call("GET", "status"));
+  await loadProfiles();
+}
+
 async function load() {
   try {
-    render(await call("GET", "status"));
+    await refresh();
     show("", false);
   } catch (e) {
     show(e.message + (e.hint ? " — " + e.hint : ""), true);
@@ -132,6 +246,7 @@ async function start() {
   }
   document.getElementById("refresh").hidden = false;
   document.getElementById("refresh").addEventListener("click", load);
+  document.getElementById("add").addEventListener("click", addProfile);
   await load();
 }
 

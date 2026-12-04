@@ -33,6 +33,7 @@ type Share struct {
 	Links     []Link
 	QRAddress string
 	QR        string // для терминала, с ANSI; не для файла и журнала
+	QRSVG     string // тот же QR в SVG для Web UI; не для файла и журнала
 	Unfit     []Unfit
 }
 
@@ -94,7 +95,11 @@ func (m *Manager) Share(st store.State, name, client, address string) (Share, er
 	if err != nil {
 		return Share{}, err
 	}
-	sh.QRAddress, sh.QR = address, q.Text
+	svg, err := build(export.QRSVG{}, address)
+	if err != nil {
+		return Share{}, err
+	}
+	sh.QRAddress, sh.QR, sh.QRSVG = address, q.Text, svg.Text
 	for _, c := range m.Clients(st) {
 		if !c.Works {
 			sh.Unfit = append(sh.Unfit, Unfit{Client: c.Name, Reason: c.Reason})

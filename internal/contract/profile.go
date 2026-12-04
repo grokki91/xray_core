@@ -28,15 +28,17 @@ type UnfitClient struct {
 }
 
 // Profile — данные схемы profile: профиль со ссылками (`xm add`, `xm show`). Содержит секреты:
-// печатают его только команды, чьё назначение — их показать. QR в документ не входит — он
-// строится из ссылки для терминала.
+// печатают его только команды, чьё назначение — их показать. QR терминала в документ не входит;
+// QRSVG (minor 1) заполняет только API панели, в документах CLI поля нет.
 type Profile struct {
 	ProfileItem
 	Links []ProfileLink `json:"links"`
 	// QRAddress — адрес, для которого построен QR терминала.
 	QRAddress string        `json:"qr_address"`
 	Unfit     []UnfitClient `json:"unfit"`
+	// QRSVG — QR адреса QRAddress в SVG; только в ответе API панели.
+	QRSVG string `json:"qr_svg,omitempty"`
 }
 
 // Schema возвращает схему profile.
-func (Profile) Schema() Schema { return Schema{Name: "profile", Major: 1, Minor: 0} }
+func (Profile) Schema() Schema { return Schema{Name: "profile", Major: 1, Minor: 1} }
