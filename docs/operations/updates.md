@@ -59,7 +59,9 @@
 
 ## 4. Порядок обновления
 
-Транзакция `app` ([ADR-0005](../adr/0005-transactions-and-rollback.md)):
+Транзакция `app` ([ADR-0005](../adr/0005-transactions-and-rollback.md)) — одна для `xm update` и
+панели (`POST /api/v1/update`, [interfaces.md](../architecture/interfaces.md) §3); панель
+блокировку другой команды не ждёт, `--to`, откат и обновление `xm` — только из CLI:
 
 1. Блокировка; определить целевую версию (§2); совпадает с текущей — выход с кодом 0.
 2. Загрузка и проверка (§3) в `/usr/local/lib/xm/core/<новая>/`.

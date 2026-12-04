@@ -53,6 +53,8 @@ type App interface {
 	DiagRuns(ctx context.Context) (contract.DiagRuns, error)
 	// DiagRun — сохранённый документ diag-report, повторно отредактированный на выдаче.
 	DiagRun(ctx context.Context, id string) ([]byte, error)
+	// Update — обновление Xray и его проверка (UpdateOptions.Check), как xm update.
+	Update(ctx context.Context, o app.UpdateOptions) (contract.Update, error)
 }
 
 // Config — то, что собирает cmd/xm.
@@ -201,6 +203,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.profiles(w, r)
 	case "/api/v1/diag/runs":
 		s.diagRuns(w, r)
+	case "/api/v1/update":
+		s.update(w, r)
+	case "/api/v1/update/check":
+		s.updateCheck(w, r)
 	default:
 		if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/diag/runs/"); ok && !strings.Contains(id, "/") {
 			s.diagRun(w, r, id)
