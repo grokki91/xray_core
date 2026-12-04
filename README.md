@@ -1,6 +1,6 @@
 # xm — менеджер Xray-core
 
-> **Состояние: выпуски 0.0.x, готовится 0.1.0** — MVP без Web UI ([docs/roadmap.md](docs/roadmap.md)).
+> **Состояние: выпуск 0.2.0** — MVP и панель `xm ui` ([docs/roadmap.md](docs/roadmap.md)).
 
 Простой и безопасный способ поднять и обслуживать официальный [Xray-core](https://github.com/XTLS/Xray-core)
 на своём VPS: одна команда — и на выходе ссылка VLESS и QR-код. Разбираться в сетевой конфигурации не нужно.
