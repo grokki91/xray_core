@@ -134,9 +134,9 @@ func (a *App) DiagRuns(ctx context.Context) (contract.DiagRuns, error) {
 }
 
 // DiagRun — сохранённый документ diag-report id, повторно пропущенный через редактор: отчёт
-// нормально уже отредактирован при сохранении (DiagRuns, docs/operations/diagnostics.md §"отчёт
-// и замеры сохраняются только после redact"), но выдача в браузер не доверяет файлу на диске —
-// он мог быть записан в обход Diagnose. Нет такого отчёта или имя неверно — ErrInput.
+// нормально уже отредактирован при сохранении (docs/operations/diagnostics.md §6), но выдача в
+// браузер не доверяет файлу на диске — он мог быть записан в обход Diagnose. Нет такого отчёта
+// или имя неверно — ErrInput.
 func (a *App) DiagRun(ctx context.Context, id string) ([]byte, error) {
 	if err := a.needRoot(); err != nil {
 		return nil, err
