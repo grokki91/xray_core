@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Системный тест L4 (docs/testing.md §2): настоящие install.sh и xm на чистой машине с systemd —
 # установка, повторная установка, профили, служба, права, обновление и откат Xray, снимки,
-# измерения узла (diag host), удаление.
+# измерения узла (diag host), панель xm ui, удаление.
 # Запуск: sudo bash tests/system/l4.sh /путь/к/xm — только на одноразовой машине (исполнитель CI,
 # виртуальная машина): скрипт ставит службу xray и не убирает её. Печатает «ok <шаг>» и в конце
 # «l4: PASS|FAIL»; вывод xm и значения из состояния на экран не попадают (docs/security/secrets.md).
@@ -367,6 +367,53 @@ if pgrep -x xm >/dev/null; then bad "бюджет: процессы xm в про
 data=$(du -sk /var/lib/xm | cut -f1)
 echo "env  данные /var/lib/xm: $data КБ"
 if [[ $data =~ ^[0-9]+$ ]] && ((data <= 102400)); then ok "бюджет: /var/lib/xm ≤ 100 МБ"; else bad "бюджет: /var/lib/xm «$data» КБ"; fi
+
+# 12c. xm ui (фаза 6, шаг 6; ADR-0007, ADR-0049): слушатель только на 127.0.0.1, вход по разовому
+# токену, отказ чужому Host, порт закрыт после выхода, память в бюджете (overview.md §8). Запрет
+# частных адресов назначения для клиента VPN через тоннель доказан на трафике уже задачей A1
+# (TestL3PrivateDestinationsBlocked, roadmap.md §7): правило общее для любого адреса и порта
+# петли, отдельного трафикового теста с клиентом Xray здесь не требуется.
+uiport=8088
+"$xm" ui >"$out/ui" 2>"$out/ui.err" &
+uipid=$!
+uiline=""
+for _ in $(seq 50); do
+	uiline=$(grep -m1 '^Панель: ' "$out/ui" 2>/dev/null) && [[ -n $uiline ]] && break
+	kill -0 "$uipid" 2>/dev/null || break
+	sleep 0.1
+done
+uitoken=$(grep -oP 'token=\K[A-Za-z0-9_-]+' <<<"$uiline")
+if kill -0 "$uipid" 2>/dev/null && [[ $uitoken =~ ^[A-Za-z0-9_-]{43}$ ]]; then
+	ok "xm ui: запущен, ссылка с токеном в stdout"
+else
+	bad "xm ui: не запустился или нет токена в выводе"
+fi
+check "xm ui: порт $uiport слушается только на 127.0.0.1" bash -c "[[ \$(ss -ltnH 'sport = :$uiport' | awk '{print \$4}' | sort -u) == '127.0.0.1:$uiport' ]]"
+# Та же петля, но публичный адрес из шага 1 (addr на lo): слушателя там нет — соединение отвергается.
+check "xm ui: недостижим по публичному адресу $addr" bash -c "! curl -s -o /dev/null --max-time 2 http://$addr:$uiport/"
+eq "xm ui: чужой Host — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$uiport/")" 403
+# Токен — секрет (Redactor): телу запроса — через файл с правами 600, не аргументом процесса.
+# X-XM-Request обязателен и для /api/v1/session: изменяющий запрос проверяется до маршрутизации
+# (api.go ServeHTTP).
+jar=$out/.ui.jar
+(umask 077 && : >"$jar")
+tokbody=$out/.ui-token.json
+(umask 077 && printf '{"token":"%s"}' "$uitoken" >"$tokbody")
+eq "xm ui: обмен неверного токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data '{"token":"bad"}' "http://127.0.0.1:$uiport/api/v1/session")" 401
+eq "xm ui: обмен токена на сессию" "$(curl -s -c "$jar" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 204
+eq "xm ui: повторный обмен того же токена — отказ" "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-XM-Request: 1' --data-binary "@$tokbody" "http://127.0.0.1:$uiport/api/v1/session")" 401
+eq "xm ui: без сессии — отказ" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$uiport/api/v1/status")" 401
+eq "xm ui: страница панели" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$uiport/")" 200
+check "xm ui: status с сессией" bash -c "curl -s -b '$jar' 'http://127.0.0.1:$uiport/api/v1/status' | jq -e '.data.installed'"
+eq "xm ui: изменяющий запрос без X-XM-Request — отказ" "$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{"name":""}' "http://127.0.0.1:$uiport/api/v1/profiles")" 403
+uikb=$(awk '/^VmHWM:/ {print $2}' "/proc/$uipid/status" 2>/dev/null)
+echo "env  память xm ui: ${uikb:-нет отсчёта} КБ"
+if [[ $uikb =~ ^[0-9]+$ ]] && ((uikb <= 30720)); then ok "бюджет памяти: xm ui ≤ 30 МБ"; else bad "бюджет памяти: xm ui — «$uikb» КБ"; fi
+kill -INT "$uipid" 2>/dev/null
+for _ in $(seq 50); do kill -0 "$uipid" 2>/dev/null || break; sleep 0.1; done
+check "xm ui: процесс завершился по Ctrl-C" bash -c "! kill -0 $uipid 2>/dev/null"
+check "xm ui: после выхода порт $uiport свободен" bash -c "! ss -ltnH 'sport = :$uiport' | grep -q ."
+rm -f "$jar"
 
 # 13. Удаление (data-model.md §6, ADR-0042) — последним: дальше службы нет. Посторонние файлы
 # рядом с путями манифеста должны остаться.
