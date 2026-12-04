@@ -1,4 +1,5 @@
-// Панель xm: вход по разовому токену из фрагмента ссылки, экраны состояния и профилей.
+// Панель xm: вход по разовому токену из фрагмента ссылки, экраны состояния, профилей и
+// диагностики.
 // Данные в страницу — только через textContent (docs/architecture/interfaces.md §4).
 "use strict";
 
@@ -222,10 +223,179 @@ async function loadProfiles() {
   document.getElementById("profiles").hidden = false;
 }
 
-// refresh — состояние и список профилей: число профилей есть в обоих.
+// Диагностика (как xm diag): запуск длительной операцией, ход по /api/v1/jobs/{id}, отчёт и
+// история. Выводы — раздельно: факты, вероятные причины, гипотезы (diagnostics.md §1).
+const diagHealth = {
+  ok: "проблем не найдено",
+  degraded: "работает не полностью",
+  down: "не работает",
+  unknown: "не определено",
+};
+const diagStages = { local: "проверки с самого сервера" };
+const diagMarks = { ok: "ok", fail: "FAIL", skip: "skip", error: "ERR" };
+const diagPoll = 1000;
+
+function item(text, cls) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (cls) {
+    li.className = cls;
+  }
+  return li;
+}
+
+function counts(s) {
+  return "ok " + s.ok + ", fail " + s.fail + ", skip " + s.skip + ", error " + s.error;
+}
+
+// value — значение наблюдения: строка или число как есть, прочее — JSON-текстом.
+function value(v) {
+  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v);
+}
+
+function finding(f) {
+  const li = item(f.title);
+  const more = [];
+  if (f.alternatives && f.alternatives.length > 0) {
+    more.push("Другие объяснения: " + f.alternatives.join("; "));
+  }
+  if (f.confirm) {
+    more.push("Подтвердит: " + f.confirm);
+  }
+  if (f.refute) {
+    more.push("Опровергнет: " + f.refute);
+  }
+  if (f.actions && f.actions.length > 0) {
+    more.push("Что делать: " + f.actions.join("; "));
+  }
+  if (more.length > 0) {
+    const ul = document.createElement("ul");
+    ul.append(...more.map((t) => item(t, "muted")));
+    li.append(ul);
+  }
+  return li;
+}
+
+// renderReport — документ diag-report: итог, выводы по классам, проверки с причинами и пределами.
+function renderReport(r) {
+  document.getElementById("report-title").textContent = "Отчёт " + r.id + ": " + (diagHealth[r.health] || r.health);
+  fill("report-meta", [
+    ["Точка наблюдения", r.vantage.kind + " (" + r.vantage.id + ")"],
+    ["Версия xm", r.env.xm],
+    ["Версия Xray", r.env.xray],
+    ["ОС", r.env.os],
+    ["Проверки", counts(r.summary)],
+  ]);
+  const box = document.getElementById("report-findings");
+  box.replaceChildren();
+  // Класс вне трёх известных (новая версия схемы) — отдельной группой: не теряется и не
+  // смешивается с фактами.
+  const known = ["fact", "probable", "hypothesis"];
+  for (const [cls, title] of [["fact", "Факты"], ["probable", "Вероятные причины"], ["hypothesis", "Гипотезы"], ["", "Прочее"]]) {
+    const fs = r.findings.filter((f) => (cls === "" ? !known.includes(f.class) : f.class === cls));
+    if (fs.length === 0) {
+      continue;
+    }
+    const h = document.createElement("h4");
+    h.textContent = title;
+    const ul = document.createElement("ul");
+    ul.append(...fs.map(finding));
+    box.append(h, ul);
+  }
+  const checks = document.getElementById("report-checks");
+  checks.replaceChildren();
+  for (const o of r.observations) {
+    const li = document.createElement("li");
+    const mark = document.createElement("span");
+    mark.className = "mark " + o.status;
+    mark.textContent = diagMarks[o.status] || o.status;
+    let text = o.check + (o.target ? " (" + o.target + ")" : "");
+    if (o.value !== undefined) {
+      text += ": " + value(o.value);
+    }
+    if (o.reason) {
+      text += " — " + o.reason;
+    }
+    const span = document.createElement("span");
+    span.textContent = text;
+    li.append(mark, span);
+    if (o.limits && o.limits.length > 0) {
+      const lim = document.createElement("span");
+      lim.className = "muted";
+      lim.textContent = "предел: " + o.limits.join("; ");
+      li.append(lim);
+    }
+    checks.append(li);
+  }
+  document.getElementById("report-note").textContent = r.health === "ok"
+    ? "Проверено только с самого сервера: доступность порта снаружи и из сети клиента не измерена."
+    : "";
+  document.getElementById("report").hidden = false;
+}
+
+async function openReport(id) {
+  try {
+    renderReport(await call("GET", "diag/runs/" + encodeURIComponent(id)));
+    show("", false);
+  } catch (e) {
+    failed(e);
+  }
+}
+
+// loadHistory — сохранённые отчёты, новые сверху.
+async function loadHistory() {
+  const runs = (await call("GET", "diag/runs")).runs;
+  const list = document.getElementById("diag-history");
+  list.replaceChildren();
+  for (const run of runs.slice().reverse()) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = run.id + ": " + (diagHealth[run.health] || run.health) + " (" + counts(run.summary) + ")";
+    li.append(name, button("Показать", () => openReport(run.id)));
+    list.append(li);
+  }
+  if (runs.length === 0) {
+    list.append(item("Отчётов нет"));
+  }
+  document.getElementById("diag").hidden = false;
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// runDiag запускает диагностику и опрашивает задание до итога: diag-report или error. Закрытие
+// вкладки операцию не прерывает — её итог появится в истории.
+async function runDiag() {
+  const btn = document.getElementById("diag-run");
+  const progress = document.getElementById("diag-progress");
+  btn.disabled = true;
+  try {
+    let job = await call("POST", "diag/runs");
+    const since = new Date(job.started * 1000).toLocaleTimeString();
+    while (job.state === "running") {
+      progress.textContent = "Идёт: " + (diagStages[job.stage] || job.stage) + ", с " + since;
+      await sleep(diagPoll);
+      job = await call("GET", "jobs/" + encodeURIComponent(job.id));
+    }
+    progress.textContent = "";
+    if (job.state !== "done") {
+      throw (job.result && job.result.error) || { message: "диагностика не завершилась", hint: "" };
+    }
+    renderReport(job.result.data);
+    await loadHistory();
+    show("Диагностика завершена", false);
+  } catch (e) {
+    progress.textContent = "";
+    failed(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// refresh — состояние, список профилей и история диагностики: число профилей есть в первых двух.
 async function refresh() {
   render(await call("GET", "status"));
   await loadProfiles();
+  await loadHistory();
 }
 
 async function load() {
@@ -247,6 +417,7 @@ async function start() {
   document.getElementById("refresh").hidden = false;
   document.getElementById("refresh").addEventListener("click", load);
   document.getElementById("add").addEventListener("click", addProfile);
+  document.getElementById("diag-run").addEventListener("click", runDiag);
   await load();
 }
 
