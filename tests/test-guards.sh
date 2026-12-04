@@ -198,6 +198,9 @@ expect 2 "gh api: graphql из файла" hook publish-guard "$(bash_in 'gh api
 expect 2 "gh api: запись ветки main" hook publish-guard "$(bash_in 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=0')"
 expect 2 "gh api: файл в запросе чтения" hook publish-guard "$(bash_in 'gh api -X GET search/issues -F q=@f.txt')"
 expect 0 "gh api: чтение issues" hook publish-guard "$(bash_in "gh api -X GET repos/o/r/issues/1 --jq '.title'")"
+# Чтение не в той форме — отказ, но с подсказкой, как читать: иначе выглядит запретом чтения.
+expect 2 "gh api: чтение issue в конвейере" hook publish-guard "$(bash_in 'gh api -X GET repos/o/r/issues/1 | head')"
+if grep -qF 'gh api -X GET АДРЕС' "$work/out"; then ok "gh api: отказ называет форму чтения"; else no "gh api: в отказе нет формы чтения — $(tr '\n' ' ' <"$work/out")"; fi
 # Запись в issue фазы — только номера из таблицы docs/roadmap.md §1 слитой ветки (ADR-0047).
 iss=repos/o/r/issues
 expect 2 "gh api: issue без docs/roadmap.md" hook publish-guard "$(bash_in "gh api $iss/7/comments -f body='x'")"
