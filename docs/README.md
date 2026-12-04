@@ -8,6 +8,7 @@
 |---|---|
 | как поставить `xm` на VPS (владельцу) | [guide/install.md](guide/install.md) |
 | как пользоваться: профили, обновление, снимки, диагностика, журналы (владельцу) | [guide/usage.md](guide/usage.md) |
+| как открыть панель `xm ui` через SSH-туннель с Windows и Linux (владельцу) | [guide/ui.md](guide/ui.md) |
 | что это за система и из чего состоит | [architecture/overview.md](architecture/overview.md) |
 | за что отвечает компонент и какой у него интерфейс | [architecture/components.md](architecture/components.md) |
 | команды, машинный контракт, HTTP API, мост | [architecture/interfaces.md](architecture/interfaces.md) |
