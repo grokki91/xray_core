@@ -325,8 +325,14 @@ func TestListHumanAndJSON(t *testing.T) {
 
 func TestRemove(t *testing.T) {
 	f := &fakeApp{}
-	if code, stdout, _ := runWith(f, "rm", "phone"); code != exitOK || f.removed != "phone" || !strings.Contains(stdout, "удалён") {
+	code, stdout, _ := runWith(f, "rm", "phone")
+	if code != exitOK || f.removed != "phone" || !strings.Contains(stdout, "удалён") {
 		t.Fatalf("rm: код %d, удалён %q, stdout %q", code, f.removed, stdout)
+	}
+	// Удаление снимает только UUID: рукопожатие REALITY по ссылке проходит (shortId общий),
+	// поэтому вывод не обещает полного отзыва и называет смену ключей.
+	if strings.Contains(stdout, "больше не подключается") || !strings.Contains(stdout, "REALITY") || !strings.Contains(stdout, "ключ") {
+		t.Fatalf("rm: вывод обещает полный отзыв или молчит о REALITY: %q", stdout)
 	}
 	if code, _, _ := runWith(&fakeApp{err: fmt.Errorf("%w: профиля нет", app.ErrInput)}, "rm", "x"); code != exitUsage {
 		t.Fatalf("rm чужого: код %d", code)

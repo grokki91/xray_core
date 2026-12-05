@@ -95,7 +95,10 @@ func runRemove(e Env, _ *flag.FlagSet, args []string, _ bool) int {
 	if err := e.App.ProfileRemove(e.Ctx, args[0]); err != nil {
 		return fail(e, false, err)
 	}
-	fmt.Fprintf(e.Stdout, "Профиль «%s» удалён: его ссылка больше не подключается.\n", quote(args[0]))
+	fmt.Fprintf(e.Stdout, "Профиль «%s» удалён: Xray больше не принимает его идентификатор.\n"+
+		"Ссылка профиля по-прежнему проходит рукопожатие REALITY и позволяет убедиться, что это сервер REALITY. "+
+		"Если она могла попасть к посторонним, нужна смена ключей: сейчас — переустановка "+
+		"(xm uninstall --purge, затем установка заново), все ссылки станут новыми.\n", quote(args[0]))
 	return exitOK
 }
 
