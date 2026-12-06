@@ -116,3 +116,57 @@ func TestScriptElementsExist(t *testing.T) {
 		}
 	}
 }
+
+// Каждый значок из разметки (data-icon) и из app.js (icon("…") с именем-литералом) есть в шаблоне
+// #icons, а каждый раздел меню (data-view) показывает хотя бы одну карточку (data-views): иначе
+// пустое место или пустой раздел видны только в браузере.
+func TestIconsAndViewsExist(t *testing.T) {
+	page := get(t, http.MethodGet, "/").Body.String()
+	script := get(t, http.MethodGet, "/app.js").Body.String()
+	used := regexp.MustCompile(`data-icon="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	used = append(used, regexp.MustCompile(`icon\("([^"]+)"\)`).FindAllStringSubmatch(script, -1)...)
+	if len(used) == 0 {
+		t.Fatal("значков нет")
+	}
+	for _, m := range used {
+		if !strings.Contains(page, `<svg data-name="`+m[1]+`"`) {
+			t.Errorf("в шаблоне #icons нет значка %q", m[1])
+		}
+	}
+	// Имя не литералом тест не увидит: такие вызовы — только определение icon и заготовки data-icon.
+	for _, call := range regexp.MustCompile(`icon\([^"][^)]*\)`).FindAllString(script, -1) {
+		if call != "icon(name)" && call != "icon(el.dataset.icon)" {
+			t.Errorf("значок не литералом: %s", call)
+		}
+	}
+	views := regexp.MustCompile(`data-view="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(views) == 0 {
+		t.Fatal("меню разделов нет")
+	}
+	cards := regexp.MustCompile(`data-views="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	for _, v := range views {
+		found := false
+		for _, c := range cards {
+			for _, name := range strings.Fields(c[1]) {
+				found = found || name == v[1]
+			}
+		}
+		if !found {
+			t.Errorf("раздел %q не показывает ни одной карточки", v[1])
+		}
+	}
+}
+
+// Вход — первое действие start(): фрагмент с разовым токеном уходит из адресной строки раньше
+// любого другого кода страницы, и его сбой (значок, хранилище темы) токен на виду не оставит.
+func TestLoginFirst(t *testing.T) {
+	script := get(t, http.MethodGet, "/app.js").Body.String()
+	_, body, ok := strings.Cut(script, "async function start() {")
+	if !ok {
+		t.Fatal("в app.js нет start()")
+	}
+	before, _, ok := strings.Cut(body, "await login()")
+	if !ok || strings.Contains(before, "(") {
+		t.Errorf("start() вызывает что-то до login(): %q", before)
+	}
+}
