@@ -1,85 +1,725 @@
+/* Панель xm. Цвета — через light-dark(): тема по системе, выбор пользователя — атрибут
+   data-theme у корня. Внешних шрифтов и картинок нет (docs/architecture/interfaces.md §4). */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.4;
+  --bg: light-dark(#f3f2fb, #13131c);
+  --side: light-dark(#fbfaff, #191925);
+  --card: light-dark(#ffffff, #1e1e2b);
+  --soft: light-dark(#f1f0fb, #272738);
+  --line: light-dark(#e7e5f3, #2e2e42);
+  --text: light-dark(#1d1d2c, #ececf5);
+  --muted: light-dark(#6b6b80, #9a9ab0);
+  --accent: light-dark(#5452d8, #7d7bf0);
+  --accent-soft: light-dark(#e9e8fd, #2c2b4d);
+  --ok: light-dark(#16a34a, #3ccf74);
+  --ok-soft: light-dark(#e3f6ea, #17382a);
+  --warn: light-dark(#c27803, #f2b544);
+  --warn-soft: light-dark(#fdf3dc, #3b3018);
+  --bad: light-dark(#dc2626, #f26b6b);
+  --bad-soft: light-dark(#fde8e8, #3f1f25);
+  --shadow: light-dark(0 4px 20px rgb(60 50 140 / 7%), 0 4px 20px rgb(0 0 0 / 30%));
+  --radius: 16px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
 }
 body {
-  margin: 0 auto;
-  max-width: 48rem;
-  padding: 1rem;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
 }
-header {
+h1, h2, h3, h4 {
+  margin: 0;
+}
+h3 {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin: 1.1rem 0 0.5rem;
+  text-transform: uppercase;
+}
+h4 {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.4rem;
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 0.82rem;
+}
+.muted {
+  color: var(--muted);
+}
+
+/* Значки: SVG из шаблона #icons, цвет — currentColor. */
+.ic {
+  display: inline-flex;
+  flex: none;
+  height: 1.15em;
+  width: 1.15em;
+}
+.ic svg {
+  fill: none;
+  height: 100%;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 100%;
+}
+.ic svg .fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Каркас: боковая панель и рабочая область. */
+.app {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  margin: 0 auto;
+  max-width: 82rem;
+  min-height: 100vh;
+  padding: 1.25rem;
+}
+.side {
+  align-self: start;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-height: calc(100vh - 2.5rem);
+  padding: 1.5rem 1rem 1rem;
+  position: sticky;
+  top: 1.25rem;
+}
+.brand {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-align: center;
+}
+.brand .logo {
+  color: var(--accent);
+  height: 3rem;
+  margin-bottom: 0.4rem;
+  width: 3rem;
+}
+.brand b {
+  font-size: 1.3rem;
+}
+.brand span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+nav button {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  text-align: left;
+}
+nav button .ic {
+  color: var(--muted);
+}
+nav button:hover {
+  background: var(--soft);
+}
+nav button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+nav button.active .ic {
+  color: var(--accent);
+}
+.side-status {
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: flex;
+  gap: 0.6rem;
+  margin-top: auto;
+  padding: 0.7rem 0.85rem;
+}
+.side-status b {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.side-status small {
+  color: var(--muted);
+}
+.side-version {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 0;
+  text-align: center;
+}
+
+main {
+  min-width: 0;
+}
+.topbar {
   align-items: center;
   display: flex;
   justify-content: space-between;
+  margin-bottom: 1rem;
+  min-height: 2.5rem;
 }
-h1 {
-  font-size: 1.4rem;
-  margin: 0;
+.topbar h1 {
+  font-size: 1.35rem;
 }
-h2 {
-  border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+.icon-btn {
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  height: 2.5rem;
+  justify-content: center;
+  width: 2.5rem;
+}
+
+/* Сообщение: успех исчезает сам, ошибка остаётся до следующего действия. */
+#message {
+  background: var(--accent-soft);
+  border-radius: 12px;
+  color: var(--accent);
+  margin: 0 0 1rem;
+  padding: 0.7rem 1rem;
+}
+#message.error {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+#message.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+/* Карточки. Раздел показывает карточки, в data-views которых он назван. */
+.grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+  padding: 1.4rem 1.5rem;
+}
+.card.off {
+  display: none;
+}
+.wide,
+body:not(.view-home) .card {
+  grid-column: 1 / -1;
+}
+.card-title {
+  align-items: center;
+  display: flex;
   font-size: 1.1rem;
-  margin: 1.5rem 0 0.5rem;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
 }
+.card-title .ic {
+  color: var(--accent);
+}
+.card-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.card-head .card-title {
+  margin-bottom: 0;
+}
+.card-head .muted {
+  margin: 0.3rem 0 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Кнопки и поля. */
+.btn {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 500;
+  gap: 0.5rem;
+  justify-content: center;
+  padding: 0.6rem 1.1rem;
+  white-space: nowrap;
+}
+.btn:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.btn.primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn.soft {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--accent);
+}
+.btn.danger {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.btn.small {
+  font-size: 0.85rem;
+  padding: 0.35rem 0.8rem;
+}
+.btn.link {
+  background: none;
+  color: var(--accent);
+  padding: 0.2rem 0;
+}
+.btn.block {
+  margin-top: 1rem;
+  width: 100%;
+}
+.row {
+  display: flex;
+  gap: 0.6rem;
+}
+input[type="text"] {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  padding: 0.6rem 0.9rem;
+}
+input[type="text"]:focus,
+.btn:focus-visible,
+nav button:focus-visible,
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Пары «название — значение». */
 dl {
   display: grid;
-  gap: 0.25rem 1rem;
-  grid-template-columns: 11rem 1fr;
+  gap: 0.55rem 1.25rem;
+  grid-template-columns: minmax(8rem, max-content) 1fr;
   margin: 0;
 }
 dt {
-  opacity: 0.7;
+  color: var(--muted);
 }
 dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
-#message.error {
-  color: #c62828;
-}
-button {
-  font: inherit;
-  padding: 0.25rem 0.75rem;
-}
-ul {
-  list-style: none;
-  margin: 0.5rem 0;
-  padding: 0;
-}
-li {
+.badge {
   align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.85rem;
+  font-weight: 500;
+  gap: 0.4rem;
+  padding: 0.1rem 0.7rem;
+}
+.badge::before {
+  background: currentColor;
+  border-radius: 50%;
+  content: "";
+  height: 0.5rem;
+  width: 0.5rem;
+}
+.ok {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+.degraded,
+.unknown {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+}
+.down {
+  --tone: var(--bad);
+  --tone-soft: var(--bad-soft);
+}
+.badge.ok,
+.badge.degraded,
+.badge.unknown,
+.badge.down {
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.dot {
+  background: var(--tone, var(--muted));
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  height: 0.6rem;
+  vertical-align: middle;
+  width: 0.6rem;
+}
+
+/* Главная карточка состояния. */
+.hero {
+  align-items: center;
+  background: linear-gradient(110deg, var(--card) 45%, var(--accent-soft));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+.hero-icon {
+  align-items: center;
+  background: var(--tone-soft, var(--soft));
+  border-radius: 50%;
+  color: var(--tone, var(--muted));
+  display: flex;
+  flex: none;
+  height: 5.5rem;
+  justify-content: center;
+  width: 5.5rem;
+}
+.hero-icon .ic {
+  height: 2.8rem;
+  width: 2.8rem;
+}
+.hero-body {
+  flex: 1;
+  min-width: 16rem;
+}
+.hero h2 {
+  font-size: 1.4rem;
+}
+.hero-body > p {
+  margin: 0.25rem 0 1rem;
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 0;
+}
+.stat {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0 1.25rem;
+}
+.stat:first-child {
+  padding-left: 0;
+}
+.stat + .stat {
+  border-left: 1px solid var(--line);
+}
+.stat .ic {
+  color: var(--muted);
+}
+.stat small {
+  color: var(--muted);
+  display: block;
+  font-size: 0.8rem;
+}
+.stat b {
+  font-weight: 500;
+}
+
+/* Профили: плитки имён, ссылки, QR. */
+.chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0.25rem 0;
+  margin-top: 1rem;
 }
-li code {
+.chip {
+  align-items: center;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 0.4rem;
+  padding: 0.5rem 0.7rem 0.5rem 0.95rem;
+}
+.chip:hover,
+.chip.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.chip.disabled {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.profile-body {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+}
+.links li {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  padding: 0.75rem 0.9rem;
+}
+.links .addr {
+  align-items: center;
+  display: flex;
+  font-weight: 600;
+  justify-content: space-between;
+}
+.links code {
+  color: var(--muted);
   overflow-wrap: anywhere;
+}
+.warnings li {
+  background: var(--warn-soft);
+  border-radius: 12px;
+  color: var(--warn);
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.9rem;
+}
+.qr-box {
+  margin: 0;
+  text-align: center;
 }
 #qr svg {
   background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   height: auto;
-  max-width: 18rem;
+  padding: 0.5rem;
   width: 100%;
 }
-#report-findings h4,
-#report h4 {
-  font-size: 1rem;
-  margin: 1rem 0 0.25rem;
+.qr-box figcaption {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 0.4rem;
+  overflow-wrap: anywhere;
 }
-#report-findings ul li {
+
+/* История диагностики. На главной — четыре последних отчёта. */
+.history li {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1.4rem minmax(11rem, max-content) 1fr auto;
+  padding: 0.55rem 0;
+}
+.history li:first-child {
+  border-top: 0;
+}
+.history li.empty {
+  color: var(--muted);
   display: block;
 }
+.history .ic {
+  height: 1.3rem;
+  width: 1.3rem;
+}
+.history .state {
+  color: var(--tone);
+}
+.history .id {
+  font-variant-numeric: tabular-nums;
+}
+.history .sum {
+  color: var(--muted);
+}
+.view-home .history li:nth-child(n + 5) {
+  display: none;
+}
+body:not(.view-home) #history-all {
+  display: none;
+}
+
+/* Отчёт диагностики. */
+.progress {
+  color: var(--accent);
+  margin: 0.5rem 0;
+}
+.progress:empty {
+  display: none;
+}
+#report {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+#report-title {
+  color: var(--text);
+  font-size: 1.05rem;
+  letter-spacing: 0;
+  margin: 0 0 0.75rem;
+  text-transform: none;
+}
+#report-findings > ul > li {
+  background: var(--soft);
+  border-radius: 12px;
+  margin-bottom: 0.5rem;
+  padding: 0.6rem 0.9rem;
+}
+#report-findings ul ul {
+  margin-top: 0.3rem;
+}
+.checks li {
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.45rem 0;
+}
 .mark {
-  display: inline-block;
+  border-radius: 6px;
   font-family: ui-monospace, monospace;
-  min-width: 3rem;
+  font-size: 0.8rem;
+  min-width: 3.2rem;
+  padding: 0.05rem 0.4rem;
+  text-align: center;
+}
+.mark.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.mark.skip {
+  background: var(--soft);
+  color: var(--muted);
 }
 .mark.fail,
 .mark.error {
-  color: #c62828;
+  background: var(--bad-soft);
+  color: var(--bad);
 }
-.muted {
-  opacity: 0.7;
+.checks .muted {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  padding-left: 4rem;
+}
+
+/* Узкий экран: боковая панель — строкой сверху, карточки — в одну колонку. */
+@media (max-width: 900px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.75rem;
+  }
+  .side {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-height: 0;
+    padding: 0.75rem;
+    position: static;
+  }
+  .brand {
+    flex-direction: row;
+    gap: 0.5rem;
+  }
+  .brand .logo {
+    height: 1.8rem;
+    margin: 0;
+    width: 1.8rem;
+  }
+  .brand span,
+  .side-status,
+  .side-version {
+    display: none;
+  }
+  nav {
+    flex-direction: row;
+    min-width: 0;
+    overflow-x: auto;
+    width: 100%;
+  }
+  .card {
+    padding: 1.1rem;
+  }
+  .hero-icon {
+    height: 3.5rem;
+    width: 3.5rem;
+  }
+  .hero-icon .ic {
+    height: 1.8rem;
+    width: 1.8rem;
+  }
+  .stat {
+    padding: 0 0.9rem;
+  }
+  nav button {
+    flex: none;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    grid-column: 1 / -1;
+  }
+  .profile-body {
+    grid-template-columns: 1fr;
+  }
+  .qr-box {
+    margin: 0 auto;
+    max-width: 16rem;
+  }
+  .history li {
+    grid-template-columns: 1.4rem 1fr auto;
+  }
+  .history .sum {
+    display: none;
+  }
 }
