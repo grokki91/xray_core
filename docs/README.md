@@ -25,6 +25,7 @@
 | какие ОС, версии Xray и клиенты поддержаны — с датами | [compatibility.md](compatibility.md) |
 | что делать дальше, что входит в MVP | [roadmap.md](roadmap.md) |
 | что ещё не решено | [open-questions.md](open-questions.md) |
+| что нашёл аудит, оценки и риски на дату | [audit/REPORT.md](audit/REPORT.md) |
 | как устроены инструкции для LLM | [dev/ai-ecosystem.md](dev/ai-ecosystem.md) |
 | правила документации и ревью | [dev/documentation.md](dev/documentation.md), [dev/code-review.md](dev/code-review.md) |
 | какие сторонние инструменты рассмотрены и что подключено | [dev/tooling.md](dev/tooling.md), [dev/dependencies.md](dev/dependencies.md) |
