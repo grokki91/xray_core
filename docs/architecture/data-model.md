@@ -61,7 +61,7 @@
   "selftest": {"id": "00000000-0000-4000-8000-0000000000aa"},
   "dns": {"doh": ["https://1.1.1.1/dns-query"], "strategy": "UseIP"},
   "firewall": {"ufw_rule": false},
-  "core": {"version": "26.11.9", "previous": "26.10.21", "hold": false},
+  "core": {"version": "26.11.9", "previous": "26.10.31", "hold": false},
   "xm": {"version": "0.1.0", "previous": "0.0.3"},
   "applied": {"config_sha256": "<sha256 последнего применённого config.json>", "at": "2026-01-01T00:00:00Z"}
 }

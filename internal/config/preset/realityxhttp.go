@@ -17,7 +17,7 @@ func (realityXHTTP) ID() string { return RealityXHTTP }
 
 // Requires: версия — нижняя граница проверенного диапазона (docs/compatibility.md §2).
 func (realityXHTTP) Requires() Requirements {
-	return Requirements{MinXray: "26.10.21", Port: 443, NeedsTarget: true}
+	return Requirements{MinXray: "26.10.31", Port: 443, NeedsTarget: true}
 }
 
 // Inbound строит входящий. Поля — по docs/compatibility.md §2: decryption "none", flow пустой,

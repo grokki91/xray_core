@@ -17,15 +17,15 @@ import (
 )
 
 // sums — SHA-256 архива Xray-linux-64.zip нижней и верхней границ проверенного диапазона
-// (выбор владельца 2026-11-16): строка SHA2-256 из .dgst релиза совпала с суммой загрузки
+// (выбор владельца 2026-11-16; нижняя поднята до выпуска безопасности v26.10.31 — задача A17): строка SHA2-256 из .dgst релиза совпала с суммой загрузки
 // (docs/compatibility.md §2).
 var sums = map[string]string{
-	"26.10.21": "0eec3ed4163c273d8c8bf821f7d219e257921cf584aa3fb970715e458e631978",
+	"26.10.31": "e4bd9119f50ae7c41658b1abd0679ae06f98bd864a2907ff33f2f2cf7081b214",
 	"26.11.9":  "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82",
 }
 
 // Versions возвращает границы проверенного диапазона по возрастанию.
-func Versions() []string { return []string{"26.10.21", "26.11.9"} }
+func Versions() []string { return []string{"26.10.31", "26.11.9"} }
 
 // Get — загрузка по адресу с закрытым списком узлов и пределом: platform.Net.Get.
 type Get func(ctx context.Context, url string, hosts []string) ([]byte, error)

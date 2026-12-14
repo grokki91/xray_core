@@ -18,7 +18,7 @@ type Range struct{ Min, Max string }
 
 // Verified — проверенный диапазон этой версии xm: версии, на которых прошли L3 и сверена
 // таблица совместимости клиентов (docs/compatibility.md). Расширяется выпуском xm.
-func Verified() Range { return Range{Min: "26.10.21", Max: "26.11.9"} }
+func Verified() Range { return Range{Min: "26.10.31", Max: "26.11.9"} }
 
 // Contains сообщает, входит ли версия в диапазон.
 func (r Range) Contains(v string) bool { return Compare(v, r.Min) >= 0 && Compare(v, r.Max) <= 0 }

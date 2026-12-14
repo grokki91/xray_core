@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +48,44 @@ func TestListenLoopbackOnly(t *testing.T) {
 			if c, err := net.Dial("tcp4", addr.String()); err == nil {
 				c.Close()
 				t.Error("после Close порт ещё принимает соединения")
+			}
+		})
+	}
+}
+
+// MPTCP у слушателя выключен (A17): Go с 1.24 включает его у слушателей по умолчанию. Без MPTCP
+// в ядре тест ничего не доказывает — пропуск с причиной.
+func TestListenWithoutMultipathTCP(t *testing.T) {
+	if b, err := os.ReadFile("/proc/sys/net/mptcp/enabled"); err != nil || strings.TrimSpace(string(b)) != "1" {
+		t.Skip("MPTCP в ядре выключен или недоступен: net.mptcp.enabled != 1")
+	}
+	for _, i := range impls(t) {
+		t.Run(i.name, func(t *testing.T) {
+			ctx := deadline(t, 5*time.Second)
+			l, err := i.p.Net().Listen(ctx, netip.MustParseAddrPort("127.0.0.1:0"))
+			if err != nil {
+				t.Fatalf("петля: %v", err)
+			}
+			defer l.Close()
+			// Клиент просит MPTCP: принятое соединение — MPTCP, только если его принял слушатель.
+			var d net.Dialer
+			d.SetMultipathTCP(true)
+			c, err := d.DialContext(ctx, "tcp4", l.Addr().String())
+			if err != nil {
+				t.Fatalf("соединение: %v", err)
+			}
+			defer c.Close()
+			a, err := l.Accept()
+			if err != nil {
+				t.Fatalf("accept: %v", err)
+			}
+			defer a.Close()
+			mp, err := a.(*net.TCPConn).MultipathTCP()
+			if err != nil {
+				t.Fatalf("MultipathTCP: %v", err)
+			}
+			if mp {
+				t.Error("слушатель использует MPTCP")
 			}
 		})
 	}
