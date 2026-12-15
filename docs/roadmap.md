@@ -493,7 +493,7 @@ MVP — минимальная версия, которую можно уста�
 
 | Направление | Состав | Нужно до начала |
 |---|---|---|
-| Усиление и выпуск 1.0 | аудит безопасности в `xm diag` (ядро и автообновления ОС — A17, §7), `xm harden` с защитой от потери доступа, `install --reinstall` и перегенерация ключей, Ubuntu 26.04 и решение по 20.04, пересмотр модели угроз, сравнение умолчаний по устойчивости к фильтрации ([ADR-0046](adr/0046-filtering-resistance-default.md)) | Q8; ADR на `harden` ([ADR-0036](adr/0036-install-changes-only-own.md)) |
+| Усиление и выпуск 1.0 | аудит безопасности в `xm diag` (SSH; ядро и автообновления ОС — сделано, A17), `xm harden` с защитой от потери доступа, `install --reinstall` и перегенерация ключей, Ubuntu 26.04 и решение по 20.04, пересмотр модели угроз, сравнение умолчаний по устойчивости к фильтрации ([ADR-0046](adr/0046-filtering-resistance-default.md)) | Q8; ADR на `harden` ([ADR-0036](adr/0036-install-changes-only-own.md)) |
 | Полная диагностика и мониторинг | остальные категории каталога проверок, сравнение отчётов, `monitor` по systemd-таймеру, `xm monitor on\|off`; счётчики трафика — A21 (§7) | накопленная история отчётов MVP |
 | API и Web UI | фаза 6 (§3) | ✅ Q6 ([ADR-0007](adr/0007-web-ui-access.md)) |
 | Расширения | мост для `xray_client`, внешние диагностические узлы, несколько VPS (Q20), новые пресеты (второй путь — A19, §7), автообновление по расписанию, автоматизированный анализ накопленной диагностики, выгрузка снимков с шифрованием (перенос установки — A20, §7) | отдельный ADR на каждое (Q4, Q9) |
@@ -793,9 +793,11 @@ flowchart LR
      `TestStatusDegradedBelowSecurityFloor`, проверка `xray.version.security`.
   4. ✅ ~~**MPTCP у `xm`.** Слушатели `xm` — `SetMultipathTCP(false)`; тест в `platform`.~~ Сделано:
      `TestListenWithoutMultipathTCP`, `TestVerifiedMinNotBelowSecurityRelease`.
-  5. **Ядро и ОС.** Наблюдение версии ядра и автообновлений ОС в `xm diag` (строка каталога
+  5. ✅ ~~**Ядро и ОС.** Наблюдение версии ядра и автообновлений ОС в `xm diag` (строка каталога
      [diagnostics.md](operations/diagnostics.md) §4) или [policy.md](security/policy.md) §7 без
-     несуществующего аудита — выбор владельца (Q23).
+     несуществующего аудита — выбор владельца (Q23).~~ Сделано:
+     [ADR-0052](adr/0052-kernel-and-os-updates-in-diag.md) — `host.kernel`, `host.os.autoupdates`;
+     `TestKernel`, `TestAutoUpdates`, `TestLocalCatalog`, `TestDiagnoseHost`.
 - Приёмка: L2 — `xm update --to 26.10.21` ведёт себя по ADR части 3; `xm diag` на состоянии с
   v26.10.21 — не `ok`, действие `xm update`; L3 — `go test -tags l3 -run L3 -count=1 ./...` на
   новых границах; `architecture-reviewer` не находит противоречий политики и кода.

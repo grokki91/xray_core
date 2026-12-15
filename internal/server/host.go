@@ -3,7 +3,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/grokki91/xray_core/internal/platform"
@@ -78,4 +81,70 @@ func (m *Manager) ClockSynced(ctx context.Context) (bool, error) {
 	default:
 		return false, fmt.Errorf("timedatectl: неожиданное значение NTPSynchronized")
 	}
+}
+
+// Пути измерений ядра и автообновлений ОС (A17, ADR-0052).
+const (
+	kernelRelease  = "/proc/sys/kernel/osrelease"
+	rebootRequired = "/run/reboot-required"
+	autoUpgrades   = "/etc/apt/apt.conf.d/20auto-upgrades"
+	unattendedKey  = "APT::Periodic::Unattended-Upgrade"
+)
+
+// Kernel — выпуск работающего ядра и флаг перезагрузки: /run/reboot-required ставят пакеты
+// Ubuntu, когда установленное обновление (ядро, libc) вступит в силу только после перезагрузки.
+type Kernel struct {
+	Release        string
+	RebootRequired bool
+}
+
+// Kernel читает выпуск ядра и наличие флага перезагрузки.
+func (m *Manager) Kernel(context.Context) (Kernel, error) {
+	rel, err := m.p.FS().ReadFile(kernelRelease)
+	if err != nil {
+		return Kernel{}, err
+	}
+	k := Kernel{Release: strings.TrimSpace(string(rel))}
+	if k.Release == "" {
+		return Kernel{}, fmt.Errorf("пустой %s", kernelRelease)
+	}
+	_, err = m.p.FS().ReadFile(rebootRequired)
+	switch {
+	case err == nil:
+		k.RebootRequired = true
+	case !errors.Is(err, fs.ErrNotExist):
+		return Kernel{}, err
+	}
+	return k, nil
+}
+
+// AutoUpdates — включены ли автоматические обновления безопасности: значение
+// APT::Periodic::Unattended-Upgrade в файле, который пишет dpkg-reconfigure unattended-upgrades.
+// Нет файла или ключа — выключены; "0" — выключены; другое число — период в днях, включены.
+func (m *Manager) AutoUpdates(context.Context) (bool, error) {
+	data, err := m.p.FS().ReadFile(autoUpgrades)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	on := false
+	for _, line := range strings.Split(string(data), "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), unattendedKey)
+		if !ok {
+			continue
+		}
+		v := strings.TrimSuffix(strings.TrimSpace(rest), ";")
+		v, err := strconv.Unquote(strings.TrimSpace(v))
+		if err != nil {
+			return false, fmt.Errorf("%s: неожиданный формат %s", autoUpgrades, unattendedKey)
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return false, fmt.Errorf("%s: неожиданное значение %s", autoUpgrades, unattendedKey)
+		}
+		on = n > 0 // последнее значение в файле перекрывает прежние, как у apt
+	}
+	return on, nil
 }

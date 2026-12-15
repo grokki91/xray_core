@@ -226,6 +226,11 @@ func (a *App) localEngine(port int, v4, v6 bool, targetHost string, drift func()
 			},
 			OOMKills:    a.s.Server.OOMKills,
 			ClockSynced: a.s.Server.ClockSynced,
+			Kernel: func(ctx context.Context) (string, bool, error) {
+				k, err := a.s.Server.Kernel(ctx)
+				return k.Release, k.RebootRequired, err
+			},
+			AutoUpdates: a.s.Server.AutoUpdates,
 		},
 		Version: func(ctx context.Context) (string, error) {
 			v, err := a.s.Core.Current(ctx)
