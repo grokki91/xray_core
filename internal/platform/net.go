@@ -533,12 +533,15 @@ func (n fakeNet) Addrs(ctx context.Context) ([]IfAddr, error) {
 var loopback = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 
 // listenLoopback — общий для обеих реализаций слушатель: адрес проверяется до сокета, семейство
-// tcp4 не даёт ядру расширить привязку до двойного сокета.
+// tcp4 не даёт ядру расширить привязку до двойного сокета; MPTCP выключен — Go включает его у
+// слушателей по умолчанию, а upstream выключил его у своих слушателей выпуском безопасности
+// v26.10.31 (docs/compatibility.md §2, задача A17).
 func listenLoopback(ctx context.Context, addr netip.AddrPort) (net.Listener, error) {
 	if addr.Addr() != loopback {
 		return nil, fmt.Errorf("%s: %w", addr, ErrNotLoopback)
 	}
 	var lc net.ListenConfig
+	lc.SetMultipathTCP(false)
 	l, err := lc.Listen(ctx, "tcp4", addr.String())
 	if err != nil {
 		return nil, fmt.Errorf("слушатель %s: %w", addr, err)

@@ -100,3 +100,11 @@ func TestChecksRoundTripAndRejectsBadVersion(t *testing.T) {
 		t.Fatal("версия с управляющими символами принята")
 	}
 }
+
+// Нижняя граница — не ниже v26.10.31: выпуск безопасности upstream выключает MPTCP у слушателей,
+// более ранние версии штатные --to и откат вести не должны (A17).
+func TestVerifiedMinNotBelowSecurityRelease(t *testing.T) {
+	if Compare(Verified().Min, "26.10.31") < 0 {
+		t.Errorf("нижняя граница %s ниже v26.10.31", Verified().Min)
+	}
+}
