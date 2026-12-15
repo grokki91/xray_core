@@ -22,6 +22,17 @@ const updateUnchecked = "подключение сторонних клиент�
 // ErrNoPrevious — `xm update --rollback`: предыдущей версии нет в состоянии или на диске.
 var ErrNoPrevious = errors.New("предыдущей версии Xray нет: откатывать не на что")
 
+// ErrInsecureVersion — `--to` или `--rollback` ведут на версию Xray ниже границы безопасности
+// update.SecurityFloor: отказ до сети и транзакции, ничего не изменено (ADR-0051).
+var ErrInsecureVersion = errors.New("версия Xray ниже границы безопасности")
+
+func refuseInsecure(v string) error {
+	if update.Insecure(v) {
+		return fmt.Errorf("%w %s: Xray %s upstream отозвал как небезопасную, xm на неё не переключает", ErrInsecureVersion, update.SecurityFloor, v)
+	}
+	return nil
+}
+
 // UpdateOptions — параметры `xm update`. To — версия N.N.N (допустима ведущая «v»); пусто —
 // последняя стабильная внутри проверенного диапазона. Rollback — вернуть предыдущую версию
 // (updates.md §6); с Check и To не сочетается.
@@ -40,6 +51,10 @@ func (a *App) Update(ctx context.Context, o UpdateOptions) (contract.Update, err
 	if o.To != "" {
 		if _, err := core.ParseVersion(to); err != nil {
 			return contract.Update{}, fmt.Errorf("%w: --to: %w", ErrInput, err)
+		}
+		// До блокировки и восстановления: это проверка ввода, состояние ей не нужно.
+		if err := refuseInsecure(to); err != nil {
+			return contract.Update{}, err
 		}
 	}
 	if o.Self {
@@ -147,6 +162,9 @@ func (a *App) rollbackCore(ctx context.Context, st store.State, cur core.Version
 		return contract.Update{}, ErrNoPrevious
 	}
 	prev := core.Version(st.Core.Previous)
+	if err := refuseInsecure(string(prev)); err != nil {
+		return contract.Update{}, err
+	}
 	rg := update.Verified()
 	res.Target, res.InRange, res.Checked = string(prev), rg.Contains(string(prev)), a.s.Now().UTC().Format(time.RFC3339)
 	if res.Held {

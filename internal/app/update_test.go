@@ -317,3 +317,38 @@ func TestUpdateRollbackExclusiveFlags(t *testing.T) {
 		}
 	}
 }
+
+// --to ниже границы безопасности — отказ до сети, система не меняется (ADR-0051).
+func TestUpdateToBelowSecurityFloorRefused(t *testing.T) {
+	s := installedOn(t)
+	before := s.snap(t)
+	for _, o := range []UpdateOptions{{To: "26.10.21"}, {To: "v26.10.30", Check: true}} {
+		if _, err := s.app.Update(ctx(t), o); !errors.Is(err, ErrInsecureVersion) {
+			t.Fatalf("%+v: %v", o, err)
+		}
+	}
+	if len(s.rel.tags)+s.rel.latestCalls+s.rel.fetches != 0 || !s.snap(t).equal(before) {
+		t.Fatal("отказ дошёл до сети или изменил систему")
+	}
+}
+
+// --rollback на предыдущую версию ниже границы безопасности — отказ без изменений.
+func TestUpdateRollbackBelowSecurityFloorRefused(t *testing.T) {
+	s := installedOn(t)
+	if err := os.MkdirAll(s.f.Path(platform.CoreDir+"/26.10.21"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.app.Apply(ctx(t), Change{Reason: "old", Edit: func(st store.State) (store.State, error) {
+		st.Core.Previous = "26.10.21"
+		return st, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	before := s.snap(t)
+	if _, err := s.app.Update(ctx(t), UpdateOptions{Rollback: true}); !errors.Is(err, ErrInsecureVersion) {
+		t.Fatalf("%v", err)
+	}
+	if !s.snap(t).equal(before) {
+		t.Fatal("отказ изменил систему")
+	}
+}

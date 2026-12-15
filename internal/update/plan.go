@@ -20,6 +20,14 @@ type Range struct{ Min, Max string }
 // таблица совместимости клиентов (docs/compatibility.md). Расширяется выпуском xm.
 func Verified() Range { return Range{Min: "26.10.31", Max: "26.11.9"} }
 
+// SecurityFloor — граница безопасности: ниже неё upstream отозвал версии как небезопасные
+// (v26.10.31 — экстренный выпуск, MPTCP у слушателей выключен). На версию ниже xm не
+// переключает ни `--to`, ни `--rollback`; установленная такая версия — не ok (ADR-0051).
+const SecurityFloor = "26.10.31"
+
+// Insecure сообщает, ниже ли версия границы безопасности.
+func Insecure(v string) bool { return Compare(v, SecurityFloor) < 0 }
+
 // Contains сообщает, входит ли версия в диапазон.
 func (r Range) Contains(v string) bool { return Compare(v, r.Min) >= 0 && Compare(v, r.Max) <= 0 }
 

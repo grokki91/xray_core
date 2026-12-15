@@ -11,20 +11,21 @@ import (
 
 type localCase struct {
 	controlCase
-	version func(context.Context) (string, error)
-	inRange bool
-	drift   func(context.Context) (bool, error)
-	fam     platform.Families
-	served  platform.Families
-	egress  *fakeEgress
-	fw      string
-	fwErr   error
-	usage   platform.DiskUsage
-	mem     [2]int64 // доступно и всего, КиБ
-	oomN    int
-	synced  bool
-	routes  platform.Families
-	target  func(context.Context) ([]string, error)
+	version  func(context.Context) (string, error)
+	inRange  bool
+	insecure bool
+	drift    func(context.Context) (bool, error)
+	fam      platform.Families
+	served   platform.Families
+	egress   *fakeEgress
+	fw       string
+	fwErr    error
+	usage    platform.DiskUsage
+	mem      [2]int64 // доступно и всего, КиБ
+	oomN     int
+	synced   bool
+	routes   platform.Families
+	target   func(context.Context) ([]string, error)
 }
 
 type routesNet struct{ f platform.Families }
@@ -92,6 +93,7 @@ func (c localCase) run(t *testing.T) Report {
 		},
 		Version:  c.version,
 		InRange:  func(string) bool { return c.inRange },
+		Insecure: func(string) bool { return c.insecure },
 		Drift:    c.drift,
 		Families: famNet{c.fam},
 		Served:   func(context.Context) (platform.Families, error) { return c.served, nil },
@@ -114,7 +116,7 @@ func (c localCase) run(t *testing.T) Report {
 
 func TestLocalHealthy(t *testing.T) {
 	r := healthyLocal().run(t)
-	if r.Health != HealthOK || r.Summary.OK != 20 {
+	if r.Health != HealthOK || r.Summary.OK != 21 {
 		t.Fatalf("health %s, summary %+v", r.Health, r.Summary)
 	}
 }
@@ -130,6 +132,8 @@ func TestLocalCatalog(t *testing.T) {
 		{"нет Xray", func(c *localCase) { c.version = func(context.Context) (string, error) { return "", nil } }, CheckInstalled, StatusFail, HealthDown},
 		{"версия не измерена", func(c *localCase) { c.version = func(context.Context) (string, error) { return "", errors.New("x") } }, CheckVersionRange, StatusSkip, HealthOK},
 		{"вне диапазона", func(c *localCase) { c.inRange = false }, CheckVersionRange, StatusFail, HealthDegraded},
+		{"ниже границы безопасности", func(c *localCase) { c.insecure = true }, CheckVersionSafe, StatusFail, HealthDegraded},
+		{"версия не измерена — граница", func(c *localCase) { c.version = func(context.Context) (string, error) { return "", errors.New("x") } }, CheckVersionSafe, StatusSkip, HealthOK},
 		{"перезапуски", func(c *localCase) { c.svc.st.Restarts = 3 }, CheckRestarts, StatusFail, HealthDegraded},
 		{"служба стоит", func(c *localCase) { c.svc.st.Active = "inactive" }, CheckRestarts, StatusSkip, HealthDown},
 		{"дрейф", func(c *localCase) { c.drift = func(context.Context) (bool, error) { return true, nil } }, CheckConfigDrift, StatusFail, HealthDegraded},
@@ -190,6 +194,7 @@ func TestLocalRejectsSelftest(t *testing.T) {
 		ControlDeps: ControlDeps{Service: c.svc, Net: c.net, Port: c.port, Validate: c.validate, Selftest: c.selftest},
 		Version:     func(context.Context) (string, error) { return "", nil },
 		InRange:     func(string) bool { return true },
+		Insecure:    func(string) bool { return false },
 		Drift:       func(context.Context) (bool, error) { return false, nil },
 	})
 	if !errors.Is(err, ErrRegistry) {

@@ -104,7 +104,15 @@ func TestChecksRoundTripAndRejectsBadVersion(t *testing.T) {
 // Нижняя граница — не ниже v26.10.31: выпуск безопасности upstream выключает MPTCP у слушателей,
 // более ранние версии штатные --to и откат вести не должны (A17).
 func TestVerifiedMinNotBelowSecurityRelease(t *testing.T) {
-	if Compare(Verified().Min, "26.10.31") < 0 {
+	if Compare(Verified().Min, SecurityFloor) < 0 || SecurityFloor != "26.10.31" {
 		t.Errorf("нижняя граница %s ниже v26.10.31", Verified().Min)
+	}
+}
+
+func TestInsecure(t *testing.T) {
+	for v, want := range map[string]bool{"26.10.21": true, "26.10.30": true, "26.10.31": false, "26.11.9": false} {
+		if got := Insecure(v); got != want {
+			t.Errorf("Insecure(%s) = %v, want %v", v, got, want)
+		}
 	}
 }

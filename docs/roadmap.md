@@ -784,10 +784,13 @@ flowchart LR
      (текст релиза из среды недоступен) — прочитать страницу релиза v26.10.31 и запись CVE.
   2. ✅ ~~**Граница.** Нижняя граница проверенного диапазона — не ниже v26.10.31: `update.Verified`,
      стенд L3 (версия и SHA-256), `MinXray`; прежняя строка диапазона — в «Устарело».~~
-  3. **Версия ниже границы.** Новый ADR, заменяет решение
+  3. ✅ ~~**Версия ниже границы.** Новый ADR, заменяет решение
      [ADR-0043](adr/0043-verified-range-and-update-check.md) о `--to` для версий ниже границы
      безопасности: отказ, подтверждение или предупреждение — выбор владельца (Q15); `xm diag`,
-     вердикт `xm status` и панель показывают такую версию не как `ok`, с действием `xm update`.
+     вердикт `xm status` и панель показывают такую версию не как `ok`, с действием `xm update`.~~
+     Сделано: [ADR-0051](adr/0051-xray-security-floor.md) — отказ у `--to` и `--rollback`;
+     `TestUpdateToBelowSecurityFloorRefused`, `TestUpdateRollbackBelowSecurityFloorRefused`,
+     `TestStatusDegradedBelowSecurityFloor`, проверка `xray.version.security`.
   4. ✅ ~~**MPTCP у `xm`.** Слушатели `xm` — `SetMultipathTCP(false)`; тест в `platform`.~~ Сделано:
      `TestListenWithoutMultipathTCP`, `TestVerifiedMinNotBelowSecurityRelease`.
   5. **Ядро и ОС.** Наблюдение версии ядра и автообновлений ОС в `xm diag` (строка каталога
