@@ -21,6 +21,8 @@ type LocalDeps struct {
 	Version func(ctx context.Context) (string, error)
 	// InRange — входит ли версия в проверенный диапазон этой версии xm (update.Verified).
 	InRange func(version string) bool
+	// Insecure — ниже ли версия границы безопасности (update.Insecure, ADR-0051).
+	Insecure func(version string) bool
 	// Drift — отличается ли конфигурация на диске от отрисованной из состояния.
 	Drift func(ctx context.Context) (bool, error)
 	// Families — на каких семействах слушается порт.
@@ -53,6 +55,7 @@ const SetLocal = "local"
 const (
 	CheckInstalled    = "xray.installed"
 	CheckVersionRange = "xray.version.range"
+	CheckVersionSafe  = "xray.version.security"
 	CheckRestarts     = "xray.service.restarts"
 	CheckConfigDrift  = "xray.config.drift"
 	CheckListenIPv4   = "reach.listen.ipv4"
@@ -89,13 +92,13 @@ func NewLocal(d LocalDeps) (*Engine, error) {
 		return nil, fmt.Errorf("%w: самопроверка не входит в каталог local", ErrRegistry)
 	}
 	if d.Service == nil || d.Net == nil || d.Port == nil || d.Validate == nil ||
-		d.Version == nil || d.InRange == nil || d.Drift == nil ||
+		d.Version == nil || d.InRange == nil || d.Insecure == nil || d.Drift == nil ||
 		d.Families == nil || d.Served == nil || d.Egress == nil || d.Routes == nil || d.Firewall == nil || d.Target == nil ||
 		d.Disk == nil || d.Memory == nil || d.OOMKills == nil || d.ClockSynced == nil {
 		return nil, fmt.Errorf("%w: не все измерения каталога local заданы", ErrRegistry)
 	}
 	c := d.ControlDeps
-	checks := []Check{installed{d}, versionRange{d}, serviceActive{c}, restarts{c}, listen{c}, listenFamily{d, false}, listenFamily{d, true}, firewall{d},
+	checks := []Check{installed{d}, versionRange{d}, versionSafe{d}, serviceActive{c}, restarts{c}, listen{c}, listenFamily{d, false}, listenFamily{d, true}, firewall{d},
 		configValid{c}, configDrift{d}, route{d, false}, route{d, true}, egress{d, false}, egress{d, true},
 		disk{d.HostDeps}, memory{d.HostDeps}, oom{d.HostDeps}, clock{d.HostDeps},
 		// Цель — последней: её срок (до 10 с) не отнимает бюджет прогона у локальных проверок host.
@@ -145,6 +148,27 @@ func (c versionRange) Run(ctx context.Context) []Observation {
 func (versionRange) Fact(Observation) Finding {
 	return Finding{Code: "xray.version.unverified", Title: "версия Xray вне проверенного диапазона xm", Impact: ImpactDegraded,
 		Actions: []string{"xm update --check; xm update — перейти на проверенную версию"}}
+}
+
+// versionSafe — версия не ниже границы безопасности: такую upstream отозвал, и это не «не
+// проверено», а известная уязвимость (ADR-0051).
+type versionSafe struct{ d LocalDeps }
+
+func (versionSafe) ID() string         { return CheckVersionSafe }
+func (versionSafe) Requires() []string { return []string{CheckInstalled} }
+
+func (c versionSafe) Run(ctx context.Context) []Observation {
+	v, err := c.d.Version(ctx)
+	if err != nil || v == "" {
+		return errObs("xray.binary", "не удалось определить версию Xray")
+	}
+	return obs("xray.binary", !c.d.Insecure(v), v,
+		"граница — по выпуску безопасности upstream; уязвимость ядра и сети этим не измеряется")
+}
+
+func (versionSafe) Fact(Observation) Finding {
+	return Finding{Code: "xray.version.insecure", Title: "версия Xray ниже границы безопасности", Impact: ImpactDegraded,
+		Actions: []string{"xm update — перейти на версию не ниже границы безопасности"}}
 }
 
 type restarts struct{ d ControlDeps }

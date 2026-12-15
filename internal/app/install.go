@@ -440,6 +440,12 @@ func (a *App) Status(ctx context.Context) (contract.Status, error) {
 	if err != nil {
 		return out, err
 	}
+	// Служба исправна, но версия отозвана upstream как небезопасная — не ok (ADR-0051).
+	if h.Verdict == string(diag.HealthOK) && update.Insecure(string(xray)) {
+		h = contract.Health{Verdict: string(diag.HealthDegraded),
+			Cause:  fmt.Sprintf("Xray %s ниже границы безопасности %s", xray, update.SecurityFloor),
+			Action: "xm update"}
+	}
 	avail, err := a.available(xray)
 	if err != nil {
 		return out, err

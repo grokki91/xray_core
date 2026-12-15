@@ -833,6 +833,35 @@ func TestStatusHealthDownWhenStopped(t *testing.T) {
 	}
 }
 
+// Исправная служба на версии ниже границы безопасности — вердикт не ok с действием xm update.
+func TestStatusDegradedBelowSecurityFloor(t *testing.T) {
+	s := fresh(t)
+	if _, err := s.app.Install(ctx(t), okOpts); err != nil {
+		t.Fatal(err)
+	}
+	link := s.f.Path(platform.CoreDir + "/current")
+	cur, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(s.f.Path(platform.CoreDir+"/"+cur), s.f.Path(platform.CoreDir+"/26.10.21")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("26.10.21", link); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.app.Status(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Health.Verdict != "degraded" || st.Health.Action != "xm update" || st.Health.Cause == "" {
+		t.Fatalf("вердикт: %+v", st.Health)
+	}
+}
+
 // Установка возвращает вердикт: после контроля транзакции он ok.
 func TestInstallReturnsHealth(t *testing.T) {
 	s := fresh(t)

@@ -232,6 +232,7 @@ func (a *App) localEngine(port int, v4, v6 bool, targetHost string, drift func()
 			return string(v), err
 		},
 		InRange:  update.Verified().Contains,
+		Insecure: update.Insecure,
 		Drift:    func(context.Context) (bool, error) { return drift() },
 		Families: a.s.Host.Net(),
 		Served: func(context.Context) (diag.Families, error) {
