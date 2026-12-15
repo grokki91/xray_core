@@ -11,21 +11,24 @@ import (
 
 type localCase struct {
 	controlCase
-	version  func(context.Context) (string, error)
-	inRange  bool
-	insecure bool
-	drift    func(context.Context) (bool, error)
-	fam      platform.Families
-	served   platform.Families
-	egress   *fakeEgress
-	fw       string
-	fwErr    error
-	usage    platform.DiskUsage
-	mem      [2]int64 // доступно и всего, КиБ
-	oomN     int
-	synced   bool
-	routes   platform.Families
-	target   func(context.Context) ([]string, error)
+	version   func(context.Context) (string, error)
+	inRange   bool
+	insecure  bool
+	drift     func(context.Context) (bool, error)
+	fam       platform.Families
+	served    platform.Families
+	egress    *fakeEgress
+	fw        string
+	fwErr     error
+	usage     platform.DiskUsage
+	mem       [2]int64 // доступно и всего, КиБ
+	oomN      int
+	synced    bool
+	reboot    bool
+	autoOff   bool
+	kernelErr error
+	routes    platform.Families
+	target    func(context.Context) ([]string, error)
 }
 
 type routesNet struct{ f platform.Families }
@@ -90,6 +93,8 @@ func (c localCase) run(t *testing.T) Report {
 			Memory:      func(context.Context) (int64, int64, error) { return c.mem[0], c.mem[1], nil },
 			OOMKills:    func(context.Context) (int, error) { return c.oomN, nil },
 			ClockSynced: func(context.Context) (bool, error) { return c.synced, nil },
+			Kernel:      func(context.Context) (string, bool, error) { return "6.8.0-1-generic", c.reboot, c.kernelErr },
+			AutoUpdates: func(context.Context) (bool, error) { return !c.autoOff, nil },
 		},
 		Version:  c.version,
 		InRange:  func(string) bool { return c.inRange },
@@ -116,7 +121,7 @@ func (c localCase) run(t *testing.T) Report {
 
 func TestLocalHealthy(t *testing.T) {
 	r := healthyLocal().run(t)
-	if r.Health != HealthOK || r.Summary.OK != 21 {
+	if r.Health != HealthOK || r.Summary.OK != 23 {
 		t.Fatalf("health %s, summary %+v", r.Health, r.Summary)
 	}
 }
@@ -171,6 +176,9 @@ func TestLocalCatalog(t *testing.T) {
 		{"память < 10 %", func(c *localCase) { c.mem = [2]int64{100, 2000} }, CheckMemory, StatusFail, HealthDegraded},
 		{"OOM", func(c *localCase) { c.oomN = 1 }, CheckOOM, StatusFail, HealthDegraded},
 		{"часы", func(c *localCase) { c.synced = false }, CheckClock, StatusFail, HealthDegraded},
+		{"ядро ждёт перезагрузки", func(c *localCase) { c.reboot = true }, CheckKernel, StatusFail, HealthDegraded},
+		{"ядро не прочитано", func(c *localCase) { c.kernelErr = errors.New("x") }, CheckKernel, StatusError, HealthOK},
+		{"автообновления выключены", func(c *localCase) { c.autoOff = true }, CheckOSAuto, StatusFail, HealthDegraded},
 		{"дрейф не измерен", func(c *localCase) { c.drift = func(context.Context) (bool, error) { return false, errors.New("x") } }, CheckConfigDrift, StatusError, HealthOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

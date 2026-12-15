@@ -6,15 +6,20 @@ import (
 	"github.com/grokki91/xray_core/internal/platform"
 )
 
-// Категория host — ресурсы узла (ADR-0024): место, память, завершения по нехватке памяти, часы.
+// Категория host — ресурсы узла (ADR-0024): место, память, завершения по нехватке памяти, часы;
+// ядро и автообновления ОС (ADR-0052).
 // Пороги — ответ владельца 2026-11-27.
 
-// HostDeps — измерения узла (server: Disk, Memory, OOMKills, ClockSynced).
+// HostDeps — измерения узла (server: Disk, Memory, OOMKills, ClockSynced, Kernel, AutoUpdates).
 type HostDeps struct {
 	Disk        func(ctx context.Context, path string) (platform.DiskUsage, error)
 	Memory      func(ctx context.Context) (availKiB, totalKiB int64, err error)
 	OOMKills    func(ctx context.Context) (int, error)
 	ClockSynced func(ctx context.Context) (bool, error)
+	// Kernel — выпуск работающего ядра и нужна ли перезагрузка, чтобы загрузить обновление.
+	Kernel func(ctx context.Context) (release string, rebootRequired bool, err error)
+	// AutoUpdates — включены ли автоматические обновления безопасности ОС (unattended-upgrades).
+	AutoUpdates func(ctx context.Context) (bool, error)
 }
 
 const (
@@ -22,6 +27,8 @@ const (
 	CheckMemory = "host.memory"
 	CheckOOM    = "host.memory.oom"
 	CheckClock  = "host.clock"
+	CheckKernel = "host.kernel"
+	CheckOSAuto = "host.os.autoupdates"
 )
 
 // diskPaths — где xm держит состояние, снимки и версии Xray (docs/architecture/data-model.md §1).
@@ -115,4 +122,42 @@ func (c clock) Run(ctx context.Context) []Observation {
 func (clock) Fact(Observation) Finding {
 	return Finding{Code: "host.clock.unsynced", Title: "часы не синхронизированы по NTP", Impact: ImpactDegraded,
 		Actions: []string{"timedatectl status; timedatectl set-ntp true"}}
+}
+
+type kernel struct{ d HostDeps }
+
+func (kernel) ID() string         { return CheckKernel }
+func (kernel) Requires() []string { return nil }
+
+func (c kernel) Run(ctx context.Context) []Observation {
+	rel, reboot, err := c.d.Kernel(ctx)
+	if err != nil {
+		return errObs("kernel", "не удалось прочитать выпуск ядра или флаг перезагрузки")
+	}
+	return obs("kernel", !reboot, map[string]any{"release": rel, "reboot_required": reboot},
+		"флаг /run/reboot-required ставят пакеты Ubuntu; уязвимость самого выпуска ядра не оценивается")
+}
+
+func (kernel) Fact(Observation) Finding {
+	return Finding{Code: "host.kernel.reboot", Title: "обновление ядра или системных библиотек ждёт перезагрузки: работает прежняя версия", Impact: ImpactDegraded,
+		Actions: []string{"cat /run/reboot-required.pkgs; sudo reboot — затем xm status"}}
+}
+
+type osAuto struct{ d HostDeps }
+
+func (osAuto) ID() string         { return CheckOSAuto }
+func (osAuto) Requires() []string { return nil }
+
+func (c osAuto) Run(ctx context.Context) []Observation {
+	on, err := c.d.AutoUpdates(ctx)
+	if err != nil {
+		return errObs("unattended-upgrades", "не удалось прочитать настройку автоматических обновлений")
+	}
+	return obs("unattended-upgrades", on, on,
+		"читается только /etc/apt/apt.conf.d/20auto-upgrades; перекрытие другими файлами и успех прошлых обновлений не проверяются")
+}
+
+func (osAuto) Fact(Observation) Finding {
+	return Finding{Code: "host.os.autoupdates.off", Title: "автоматические обновления безопасности ОС выключены", Impact: ImpactDegraded,
+		Actions: []string{"sudo apt install unattended-upgrades; sudo dpkg-reconfigure -plow unattended-upgrades"}}
 }

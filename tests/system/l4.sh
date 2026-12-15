@@ -303,7 +303,7 @@ diag_host diag-host
 code=$?
 if ((code == 0 || code == 4)); then ok "diag --only host: код $code"; else bad "diag --only host: код $code"; fi
 eq "host.disk: два раздела" "$(obs diag-host host.disk | jq length 2>/dev/null)" 2
-for c in host.disk host.memory host.clock; do
+for c in host.disk host.memory host.clock host.kernel host.os.autoupdates; do
 	if measured "$(obs diag-host "$c")"; then ok "$c: измерено"; else bad "$c: не измерено: $(obs diag-host "$c" | jq -c 'map(.status)' 2>/dev/null)"; fi
 done
 echo "env  NTPSynchronized: $(timedatectl show --property=NTPSynchronized --value 2>&1)"

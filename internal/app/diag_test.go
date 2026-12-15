@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -89,7 +90,7 @@ func TestDiagnoseInput(t *testing.T) {
 	}
 }
 
-// Категория host связана с измерениями узла: место, память, OOM службы, часы.
+// Категория host связана с измерениями узла: место, память, OOM службы, часы, ядро, автообновления.
 func TestDiagnoseHost(t *testing.T) {
 	s := installed(t)
 	for _, p := range []string{"/var/lib/xm", "/usr/local/lib/xm"} {
@@ -104,6 +105,18 @@ func TestDiagnoseHost(t *testing.T) {
 	s.f.Handle(platform.Timedatectl, func(platform.Command) (platform.Result, error) {
 		return platform.Result{Stdout: []byte("yes\n")}, nil
 	})
+	for p, data := range map[string]string{
+		"/proc/sys/kernel/osrelease":          "6.8.0-1-generic\n",
+		"/run/reboot-required":                "*** System restart required ***\n",
+		"/etc/apt/apt.conf.d/20auto-upgrades": "APT::Periodic::Unattended-Upgrade \"1\";\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(s.f.Path(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.f.FS().WriteFile(p, []byte(data), 0o644, platform.Root()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	env, err := s.app.Diagnose(ctx(t), DiagOptions{Only: "host"})
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +129,7 @@ func TestDiagnoseHost(t *testing.T) {
 	want := map[string]string{
 		"host.disk disk:/var/lib/xm": "ok", "host.disk disk:/usr/local/lib/xm": "ok",
 		"host.memory memory": "ok", "host.memory.oom xray.service": "fail", "host.clock clock": "ok",
+		"host.kernel kernel": "fail", "host.os.autoupdates unattended-upgrades": "ok",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("наблюдения: %v", got)

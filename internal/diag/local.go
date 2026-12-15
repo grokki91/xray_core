@@ -94,13 +94,14 @@ func NewLocal(d LocalDeps) (*Engine, error) {
 	if d.Service == nil || d.Net == nil || d.Port == nil || d.Validate == nil ||
 		d.Version == nil || d.InRange == nil || d.Insecure == nil || d.Drift == nil ||
 		d.Families == nil || d.Served == nil || d.Egress == nil || d.Routes == nil || d.Firewall == nil || d.Target == nil ||
-		d.Disk == nil || d.Memory == nil || d.OOMKills == nil || d.ClockSynced == nil {
+		d.Disk == nil || d.Memory == nil || d.OOMKills == nil || d.ClockSynced == nil ||
+		d.Kernel == nil || d.AutoUpdates == nil {
 		return nil, fmt.Errorf("%w: не все измерения каталога local заданы", ErrRegistry)
 	}
 	c := d.ControlDeps
 	checks := []Check{installed{d}, versionRange{d}, versionSafe{d}, serviceActive{c}, restarts{c}, listen{c}, listenFamily{d, false}, listenFamily{d, true}, firewall{d},
 		configValid{c}, configDrift{d}, route{d, false}, route{d, true}, egress{d, false}, egress{d, true},
-		disk{d.HostDeps}, memory{d.HostDeps}, oom{d.HostDeps}, clock{d.HostDeps},
+		disk{d.HostDeps}, memory{d.HostDeps}, oom{d.HostDeps}, clock{d.HostDeps}, kernel{d.HostDeps}, osAuto{d.HostDeps},
 		// Цель — последней: её срок (до 10 с) не отнимает бюджет прогона у локальных проверок host.
 		target{d}}
 	ids := make([]string, len(checks))
