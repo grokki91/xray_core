@@ -127,9 +127,57 @@ func TestRenderBlocksPrivateDestinations(t *testing.T) {
 			}
 		}
 	}
-	for _, c := range []string{"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::/128", "::1/128", "fc00::/7", "fe80::/10"} {
+	for _, c := range []string{"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "::/128", "::1/128", "fc00::/7", "fe80::/10"} {
 		if !have[c] {
 			t.Errorf("в запрете нет %s", c)
+		}
+	}
+}
+
+// A12, ADR-0053: адреса самого сервера из состояния — отдельным правилом block перед общим
+// запретом; сеть CGNAT 100.64.0.0/10 — в общем запрете. Без адресов в состоянии правила нет.
+func TestRenderBlocksOwnAddressesAndCGNAT(t *testing.T) {
+	rules := func(st store.State) [][]string {
+		var doc struct {
+			Outbounds []struct {
+				Settings struct {
+					FinalRules []struct {
+						Action string
+						IP     []string
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal(render(t, st).Data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		var out [][]string
+		for _, r := range doc.Outbounds[0].Settings.FinalRules {
+			if r.Action == "block" && r.IP != nil {
+				out = append(out, r.IP)
+			}
+		}
+		return out
+	}
+	st := state()
+	st.Server.Addresses = store.Addresses{IPv4: "203.0.113.7", IPv6: "2001:db8::7", Domain: "vpn.example.com"}
+	got := rules(st)
+	if len(got) != 2 || strings.Join(got[0], ",") != "203.0.113.7,2001:db8::7" {
+		t.Fatalf("правило собственных адресов: %v", got)
+	}
+	if !strings.Contains(strings.Join(got[1], ","), "100.64.0.0/10") {
+		t.Errorf("в общем запрете нет CGNAT: %v", got[1])
+	}
+	if got := rules(state()); len(got) != 1 {
+		t.Errorf("без адресов в состоянии правило собственных адресов лишнее: %v", got)
+	}
+	for _, a := range []store.Addresses{
+		{IPv4: "203.0.113.7/24"}, {IPv4: "2001:db8::7"}, {IPv6: "203.0.113.7"},
+		{IPv6: "::ffff:203.0.113.7"}, {IPv6: "fe80::1%eth0"}, {IPv4: "vpn.example.com"},
+	} {
+		st.Server.Addresses = a
+		if _, err := New(nil).Render(st, json.RawMessage(logPart)); !errors.Is(err, ErrState) {
+			t.Errorf("%+v: неверный адрес сервера принят: %v", a, err)
 		}
 	}
 }

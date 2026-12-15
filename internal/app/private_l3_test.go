@@ -68,6 +68,51 @@ func TestL3PrivateDestinationsBlocked(t *testing.T) {
 	}
 }
 
+// L3, задача A12 (ADR-0053): собственный адрес сервера из состояния запрещён своим правилом.
+// В стенде адрес сервера — 127.0.0.1; за правилом собственных адресов вставлено allow для петли,
+// так что общий запрет и встроенный запрет upstream этот адрес не ловят: отказ даёт только правило
+// собственных адресов. Контроль — allow перед всеми правилами пропускает запрос.
+func TestL3OwnServerAddressBlocked(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("архив Xray-linux-64 — только для хоста amd64")
+	}
+	for _, v := range xraytest.Versions() {
+		t.Run(v, func(t *testing.T) {
+			st := newEgressStand(t, v)
+			target := net.JoinHostPort("127.0.0.1", st.svcPort)
+			if !st.run(allowLoopback(t, st.cfg), target) {
+				t.Fatal("контроль: с allow для петли запрос не дошёл — тоннель не работает")
+			}
+			if st.run(allowLoopbackAfterOwn(t, st.cfg), target) {
+				t.Errorf("запрос через тоннель к собственному адресу сервера %s дошёл до службы", target)
+			}
+		})
+	}
+}
+
+// allowLoopbackAfterOwn вставляет allow для 127.0.0.1 сразу за правилом собственных адресов
+// сервера (второе правило finalRules), перед общим запретом.
+func allowLoopbackAfterOwn(t *testing.T, cfg []byte) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(cfg, &doc); err != nil {
+		t.Fatal(err)
+	}
+	s := doc["outbounds"].([]any)[0].(map[string]any)["settings"].(map[string]any)
+	rules := s["finalRules"].([]any)
+	own, _ := json.Marshal(rules[1].(map[string]any)["ip"])
+	if string(own) != `["127.0.0.1"]` {
+		t.Fatalf("второе правило — не собственные адреса сервера: %s", own)
+	}
+	allow := map[string]any{"action": "allow", "ip": []string{"127.0.0.1/32"}}
+	s["finalRules"] = append(append(append([]any{}, rules[:2]...), allow), rules[2:]...)
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // egressStand — стенд L3 запретов исходящего трафика: сервер Xray из состояния ↔ клиент Xray из
 // состояния ↔ HTTP-слушатель на петле. run запускает сервер с конфигурацией cfg и клиента,
 // отправляет запрос к target через тоннель и возвращает, дошло ли соединение до слушателя.

@@ -1,7 +1,7 @@
 // Пакет config — конфигурация Xray, производная от состояния (docs/architecture/components.md,
 // config; ADR-0004). Одно состояние → побайтно один файл. Разделы: log (готовый раздел
 // приносит вызывающий — от logging), dns (из состояния), inbounds (пресет и клиенты), outbounds,
-// исходящий freedom с запретом частных, петлевых и link-local адресов назначения и порта 25 в
+// исходящий freedom с запретом частных, петлевых, link-local и CGNAT-адресов назначения, собственных адресов сервера и порта 25 в
 // finalRules (docs/security/policy.md §4, ADR-0027, ADR-0038), blackhole для BitTorrent. Проверку `xray run -test` выполняет вызывающий через core.Validate: менеджеры друг друга
 // не импортируют.
 package config
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"strings"
 
@@ -76,6 +77,10 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 	if err != nil {
 		return Rendered{}, fmt.Errorf("%w: %w", ErrState, err)
 	}
+	own, err := ownAddresses(st.Server.Addresses)
+	if err != nil {
+		return Rendered{}, err
+	}
 	if !json.Valid(logSection) {
 		return Rendered{}, fmt.Errorf("%w: раздел log не JSON", ErrState)
 	}
@@ -89,10 +94,7 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 		// определения протокола; blackhole — только для этого правила.
 		Outbounds: []outbound{{
 			Tag: tagDirect, Protocol: "freedom",
-			Settings: freedomSettings{FinalRules: []finalRule{
-				{Action: "block", Network: "tcp", Port: "25"},
-				{Action: "block", IP: deniedCIDRs},
-			}},
+			Settings: freedomSettings{FinalRules: finalRules(own)},
 		}, {Tag: tagBlock, Protocol: "blackhole", Settings: struct{}{}}},
 		Routing: &routing{Rules: []rule{{Protocol: []string{"bittorrent"}, OutboundTag: tagBlock}}},
 	}
@@ -216,13 +218,45 @@ const (
 )
 
 // deniedCIDRs — адреса назначения, которые клиент VPN не должен достать через тоннель:
-// частные, петлевые, link-local и «этот хост» (0.0.0.0 на Linux ведёт на сам сервер). Запрет —
+// частные, петлевые, link-local, CGNAT (ADR-0053) и «этот хост» (0.0.0.0 на Linux ведёт на сам сервер). Запрет —
 // finalRules исходящего freedom (ADR-0027): правило проверяет адрес, на который действительно
 // идёт соединение, после разрешения имени. Встроенный запрет частных адресов в freedom
 // (docs/compatibility.md §2) не заменяет его: поведение upstream по умолчанию может измениться.
 var deniedCIDRs = []string{
 	"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
-	"::/128", "::1/128", "fc00::/7", "fe80::/10",
+	"100.64.0.0/10", "::/128", "::1/128", "fc00::/7", "fe80::/10",
+}
+
+// finalRules — порт 25 (ADR-0038), собственные адреса сервера, если они есть в состоянии, и
+// общий запрет deniedCIDRs (ADR-0027, ADR-0053). Собственные адреса — отдельным правилом: публичный
+// адрес VPS не входит ни в одну сеть общего запрета, а службы на нём доступны с самого сервера.
+func finalRules(own []string) []finalRule {
+	rules := []finalRule{{Action: "block", Network: "tcp", Port: "25"}}
+	if len(own) > 0 {
+		rules = append(rules, finalRule{Action: "block", IP: own})
+	}
+	return append(rules, finalRule{Action: "block", IP: deniedCIDRs})
+}
+
+// ownAddresses — IPv4 и IPv6 сервера из состояния в канонической записи; домен не разрешается:
+// конфигурация — производная состояния, не сети.
+func ownAddresses(a store.Addresses) ([]string, error) {
+	var out []string
+	for _, f := range []struct {
+		name, v string
+		v4      bool
+	}{{"server.addresses.ipv4", a.IPv4, true}, {"server.addresses.ipv6", a.IPv6, false}} {
+		if f.v == "" {
+			continue
+		}
+		// Семейство — по полю: IPv4-mapped в ipv6 и адрес с зоной правилом не годятся.
+		ip, err := netip.ParseAddr(f.v)
+		if err != nil || ip.Zone() != "" || ip.Is4() != f.v4 || ip.Is4In6() {
+			return nil, fmt.Errorf("%w: %s — не IP-адрес", ErrState, f.name)
+		}
+		out = append(out, ip.String())
+	}
+	return out, nil
 }
 
 // Порядок полей — порядок в файле.
