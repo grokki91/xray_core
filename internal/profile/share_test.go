@@ -25,7 +25,7 @@ func shareState() store.State {
 			},
 			Params: map[string]string{"path": "/x"},
 		}},
-		Profiles: []store.Profile{{Name: "phone", ID: id(1), Enabled: true}},
+		Profiles: []store.Profile{{Name: "phone", ID: id(1), ShortID: "0123456789abcdef", Enabled: true}},
 		Core:     store.Core{Version: "26.11.9"},
 	}
 }

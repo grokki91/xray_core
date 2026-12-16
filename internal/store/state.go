@@ -36,6 +36,8 @@ type Inbound struct {
 	Params  map[string]string `json:"params"`
 }
 
+// Reality — параметры REALITY входящего. ShortIDs — служебные shortId (самопроверка, ADR-0054):
+// профилям не выдаются, кроме общего shortId профилей, созданных до схемы 5.
 type Reality struct {
 	Target      string   `json:"target"`
 	ServerNames []string `json:"server_names"`
@@ -44,10 +46,12 @@ type Reality struct {
 	ShortIDs    []string `json:"short_ids"`
 }
 
-// Profile — пользователь сервера, присутствует во всех входящих.
+// Profile — пользователь сервера, присутствует во всех входящих. ShortID — shortId REALITY
+// профиля (ADR-0054): входит в shortIds сервера, пока профиль есть и включён.
 type Profile struct {
 	Name    string    `json:"name"`
 	ID      string    `json:"id"`
+	ShortID string    `json:"short_id"`
 	Created time.Time `json:"created"`
 	Enabled bool      `json:"enabled"`
 }

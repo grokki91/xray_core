@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,8 +43,8 @@ func state() store.State {
 			Params: map[string]string{"path": "/example"},
 		}},
 		Profiles: []store.Profile{
-			{Name: "phone", ID: idPhone, Enabled: true},
-			{Name: "laptop", ID: idLaptop, Enabled: false},
+			{Name: "phone", ID: idPhone, ShortID: sidPhone, Enabled: true},
+			{Name: "laptop", ID: idLaptop, ShortID: sidLaptop, Enabled: false},
 		},
 	}
 }
@@ -71,6 +72,46 @@ func TestRenderMatchesGolden(t *testing.T) {
 	}
 	if got := render(t, state()).Data; !bytes.Equal(got, want) {
 		t.Fatalf("конфигурация расходится с эталоном:\n%s", got)
+	}
+}
+
+// Фиктивные shortId профилей.
+const (
+	sidPhone  = "00000000000000a1"
+	sidLaptop = "00000000000000a2"
+)
+
+// shortIds сервера — служебные и включённых профилей (ADR-0054): shortId удалённого и выключенного
+// профиля не отрисовывается, общий с другим — не повторяется.
+func TestRenderShortIDsPerProfile(t *testing.T) {
+	shortIDs := func(st store.State) []string {
+		t.Helper()
+		var doc struct {
+			Inbounds []struct {
+				StreamSettings struct {
+					RealitySettings struct {
+						ShortIDs []string `json:"shortIds"`
+					} `json:"realitySettings"`
+				} `json:"streamSettings"`
+			} `json:"inbounds"`
+		}
+		if err := json.Unmarshal(render(t, st).Data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Inbounds[0].StreamSettings.RealitySettings.ShortIDs
+	}
+	st := state()
+	if got := shortIDs(st); !slices.Equal(got, []string{"0123456789abcdef", sidPhone}) {
+		t.Fatalf("shortIds: %v", got)
+	}
+	st.Profiles = st.Profiles[1:] // phone удалён
+	if got := shortIDs(st); !slices.Equal(got, []string{"0123456789abcdef"}) {
+		t.Fatalf("shortId удалённого профиля остался: %v", got)
+	}
+	st = state()
+	st.Profiles[0].ShortID = "0123456789abcdef" // профиль до схемы 5 — общий shortId
+	if got := shortIDs(st); !slices.Equal(got, []string{"0123456789abcdef"}) {
+		t.Fatalf("общий shortId повторён: %v", got)
 	}
 }
 

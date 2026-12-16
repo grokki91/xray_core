@@ -453,6 +453,7 @@ func (a *App) register(st store.State) {
 	}
 	for _, p := range st.Profiles {
 		r.Register("uuid", p.ID)
+		r.Register("short-id", p.ShortID)
 	}
 	r.Register("uuid", st.Selftest.ID)
 	ad := st.Server.Addresses

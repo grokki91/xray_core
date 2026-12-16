@@ -54,7 +54,7 @@ func (m *Manager) Share(st store.State, name, client, address string, svg bool) 
 	if err != nil {
 		return Share{}, err
 	}
-	if len(st.Inbounds) == 0 || len(st.Inbounds[0].Reality.ServerNames) == 0 || len(st.Inbounds[0].Reality.ShortIDs) == 0 {
+	if len(st.Inbounds) == 0 || len(st.Inbounds[0].Reality.ServerNames) == 0 {
 		return Share{}, errors.New("в состоянии нет входящего подключения: ссылку не построить")
 	}
 	in := st.Inbounds[0]
@@ -74,7 +74,7 @@ func (m *Manager) Share(st store.State, name, client, address string, svg bool) 
 	endpoint := func(host string) export.Endpoint {
 		return export.Endpoint{
 			Host: host, Port: st.Server.Port, Preset: in.Preset, SNI: in.Reality.ServerNames[0],
-			PublicKey: in.Reality.PublicKey, ShortID: in.Reality.ShortIDs[0], Path: path,
+			PublicKey: in.Reality.PublicKey, ShortID: p.ShortID, Path: path,
 		}
 	}
 	// С клиентом путь один — Export с проверкой совместимости; без клиента проверка не нужна.

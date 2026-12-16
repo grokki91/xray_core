@@ -257,6 +257,12 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 		return InstallResult{}, err
 	}
 	a.s.Redactor.Register("uuid", clientID)
+	// Служебный shortId (самопроверка) и shortId первого профиля — разные (ADR-0054).
+	profileShortID, err := a.s.Security.NewShortID()
+	if err != nil {
+		return InstallResult{}, err
+	}
+	a.s.Redactor.Register("short-id", profileShortID)
 	st := store.State{
 		SchemaVersion: store.SchemaVersion,
 		Server:        store.Server{Addresses: addr, Port: in.port},
@@ -275,7 +281,7 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 		Firewall: store.Firewall{UFWRule: facts.Firewall.CanAllow},
 	}
 	// Первый профиль создаётся в той же транзакции: установка завершается рабочей ссылкой.
-	st, first, err := a.s.Profile.Add(st, a.s.Profile.NextName(st), clientID, a.s.Now())
+	st, first, err := a.s.Profile.Add(st, a.s.Profile.NextName(st), clientID, profileShortID, a.s.Now())
 	if err != nil {
 		return InstallResult{}, err
 	}

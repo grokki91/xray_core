@@ -13,7 +13,7 @@ import (
 
 // Ссылка профиля и клиент самопроверки строятся из одного состояния и несут одни и те же
 // значения (ADR-0032): разборщика ссылок в боевом коде нет, поэтому сверка — здесь. Адрес
-// IPv6 в ссылке в скобках, у клиента — без.
+// IPv6 в ссылке в скобках, у клиента — без; shortId — свой у каждого (ADR-0054).
 func TestLinkAndClientCarrySameParameters(t *testing.T) {
 	for name, addrs := range map[string]store.Addresses{
 		"IPv4":  {IPv4: "203.0.113.10"},
@@ -66,13 +66,16 @@ func TestLinkAndClientCarrySameParameters(t *testing.T) {
 				"sni":        {q.Get("sni"), rs.ServerName},
 				"fp":         {q.Get("fp"), rs.Fingerprint},
 				"pbk":        {q.Get("pbk"), rs.PublicKey},
-				"sid":        {q.Get("sid"), rs.ShortId},
 				"path":       {q.Get("path"), ob.StreamSettings.XhttpSettings.Path},
 				"mode":       {q.Get("mode"), ob.StreamSettings.XhttpSettings.Mode},
 			} {
 				if p[0] == "" || p[0] != p[1] {
 					t.Errorf("%s: в ссылке %q, у клиента %q", k, p[0], p[1])
 				}
+			}
+			// shortId у каждого свой (ADR-0054): у ссылки — профиля, у клиента — служебный.
+			if q.Get("sid") != st.Profiles[0].ShortID || rs.ShortId != st.Inbounds[0].Reality.ShortIDs[0] || q.Get("sid") == rs.ShortId {
+				t.Errorf("sid: в ссылке %q, у клиента %q", q.Get("sid"), rs.ShortId)
 			}
 			if q.Get("flow") != "" || vn.Users[0].Flow != "" {
 				t.Errorf("flow: в ссылке %q, у клиента %q; у XHTTP он пуст", q.Get("flow"), vn.Users[0].Flow)
