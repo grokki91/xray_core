@@ -41,21 +41,25 @@ type Reality struct {
 	ServerNames []string `json:"server_names"`
 	PrivateKey  string   `json:"private_key"`
 	PublicKey   string   `json:"public_key"`
-	ShortIDs    []string `json:"short_ids"`
 }
 
-// Profile — пользователь сервера, присутствует во всех входящих.
+// Profile — пользователь сервера, присутствует во всех входящих. ShortID — свой shortId REALITY
+// (ADR-0054): shortIds сервера выводятся из профилей и самопроверки, поэтому удаление профиля
+// снимает и его shortId. Профили до схемы 5 делят прежний общий shortId.
 type Profile struct {
 	Name    string    `json:"name"`
 	ID      string    `json:"id"`
+	ShortID string    `json:"short_id"`
 	Created time.Time `json:"created"`
 	Enabled bool      `json:"enabled"`
 }
 
 // Selftest — служебный клиент самопроверки (ADR-0032): не профиль, в списки и экспорт не
 // попадает. Пустой id — клиента ещё нет; его создаёт транзакция app.
+// ShortID — его shortId (ADR-0054); пустой — создаёт транзакция app, как id.
 type Selftest struct {
-	ID string `json:"id"`
+	ID      string `json:"id"`
+	ShortID string `json:"short_id"`
 }
 
 // Firewall — что xm изменил в фаерволе (ADR-0041). UFWRule — правило «allow порт/tcp» поставил

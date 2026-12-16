@@ -39,7 +39,7 @@ func (activeService) Status(context.Context) (platform.UnitStatus, error) {
 
 // L3 (ADR-0032): сервер Xray из состояния ↔ клиент Xray из состояния ↔ тестовый адрес, на
 // настоящем Xray каждой границы диапазона (сверка ссылки с клиентом — link_client_test.go);
-// удалённый профиль перестаёт подключаться; клиент, убитый до уборки сокета, не мешает
+// удалённый профиль перестаёт подключаться (shortId — shortid_l3_test.go); клиент, убитый до уборки сокета, не мешает
 // следующему запуску. Тестовый адрес недоступен с машины — тест пропускается: он такой же
 // «не измерено», как у самой проверки.
 func TestL3SelftestEndToEnd(t *testing.T) {
@@ -94,7 +94,8 @@ func TestL3SelftestEndToEnd(t *testing.T) {
 			st.Inbounds[0].Reality.Target = realityTarget.Listener.Addr().String()
 			st.Server = store.Server{Port: freePort, Addresses: store.Addresses{IPv4: "127.0.0.1"}}
 			st.Inbounds[0].Reality.PrivateKey, st.Inbounds[0].Reality.PublicKey = keys.Private, keys.Public
-			st.Selftest.ID = selftestID
+			st.Selftest = store.Selftest{ID: selftestID, ShortID: "aaaaaaaaaaaaaaaa"}
+			sid := st.Selftest.ShortID
 
 			dir, err := os.MkdirTemp("", "xm")
 			if err != nil {
@@ -136,15 +137,15 @@ func TestL3SelftestEndToEnd(t *testing.T) {
 			startServer(st)
 			t.Cleanup(func() { srv.Stop() })
 
-			// check — проверка reach.selftest движка diag клиентом с идентификатором id.
-			check := func(st store.State, id string) diag.Observation {
+			// check — проверка reach.selftest движка diag клиентом с идентификатором id и shortId short.
+			check := func(st store.State, id, short string) diag.Observation {
 				t.Helper()
 				e, err := diag.NewControl(diag.ControlDeps{
 					Service: activeService{}, Net: platform.New().Net(),
 					Port:     func(context.Context) (int, error) { return freePort, nil },
 					Validate: func(context.Context) (bool, error) { return true, nil },
 					Selftest: &diag.SelftestDeps{Host: l3Host{platform.New()}, Socket: sock, Start: func(ctx context.Context) (diag.Process, error) {
-						r, err := cfgm.RenderClient(st, id, sock)
+						r, err := cfgm.RenderClient(st, id, short, sock)
 						if err != nil {
 							return nil, err
 						}
@@ -173,7 +174,7 @@ func TestL3SelftestEndToEnd(t *testing.T) {
 				return diag.Observation{}
 			}
 
-			o := check(st, selftestID)
+			o := check(st, selftestID, sid)
 			if o.Status == diag.StatusSkip {
 				t.Skipf("самопроверка не измерена на этой машине: %s", o.Reason)
 			}
@@ -184,12 +185,13 @@ func TestL3SelftestEndToEnd(t *testing.T) {
 				t.Errorf("сокет клиента остался после проверки: %v", err)
 			}
 			// Повторный запуск после убитого клиента: прежний сокет и .lock не мешают.
-			if o := check(st, selftestID); o.Status != diag.StatusOK {
+			if o := check(st, selftestID, sid); o.Status != diag.StatusOK {
 				t.Fatalf("повторная самопроверка: %+v", o)
 			}
 
 			// Клиент с данными профиля подключается; после удаления профиля — нет.
-			if o := check(st, st.Profiles[0].ID); o.Status != diag.StatusOK {
+			phone := st.Profiles[0]
+			if o := check(st, phone.ID, phone.ShortID); o.Status != diag.StatusOK {
 				t.Fatalf("клиент профиля: %+v", o)
 			}
 			gone, err := profile.New().Remove(st, "phone")
@@ -197,10 +199,10 @@ func TestL3SelftestEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			startServer(gone)
-			if o := check(gone, st.Profiles[0].ID); o.Status != diag.StatusFail {
+			if o := check(gone, phone.ID, phone.ShortID); o.Status != diag.StatusFail {
 				t.Fatalf("удалённый профиль подключился: %+v", o)
 			}
-			if o := check(gone, selftestID); o.Status != diag.StatusOK {
+			if o := check(gone, selftestID, sid); o.Status != diag.StatusOK {
 				t.Fatalf("служебный клиент после удаления профиля: %+v", o)
 			}
 		})

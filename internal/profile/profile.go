@@ -25,8 +25,9 @@ var (
 )
 
 var (
-	nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	idRe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	shortIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	idRe      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
 // ValidName — имя профиля по правилу [a-z0-9][a-z0-9_-]{0,31}; оно же метка в ссылке.
@@ -37,13 +38,21 @@ type Manager struct{}
 
 func New() *Manager { return &Manager{} }
 
-// Add возвращает состояние с новым включённым профилем. id — UUID v4 от security.
-func (m *Manager) Add(st store.State, name, id string, now time.Time) (store.State, store.Profile, error) {
+// Add возвращает состояние с новым включённым профилем. id — UUID v4, shortID — shortId от
+// security (ADR-0054).
+func (m *Manager) Add(st store.State, name, id, shortID string, now time.Time) (store.State, store.Profile, error) {
 	if !ValidName(name) {
 		return st, store.Profile{}, fmt.Errorf("%w: имя: [a-z0-9][a-z0-9_-]{0,31}", ErrInput)
 	}
 	if !idRe.MatchString(id) {
 		return st, store.Profile{}, fmt.Errorf("%w: идентификатор клиента", ErrInput)
+	}
+	if !shortIDRe.MatchString(shortID) {
+		return st, store.Profile{}, fmt.Errorf("%w: shortId", ErrInput)
+	}
+	// Совпадение со shortId самопроверки или соседа оставило бы удалённому профилю REALITY.
+	if shortID == st.Selftest.ShortID {
+		return st, store.Profile{}, fmt.Errorf("%w: shortId повторяется", ErrInput)
 	}
 	for _, p := range st.Profiles {
 		if p.Name == name {
@@ -53,8 +62,11 @@ func (m *Manager) Add(st store.State, name, id string, now time.Time) (store.Sta
 		if p.ID == id {
 			return st, store.Profile{}, fmt.Errorf("%w: идентификатор клиента повторяется", ErrInput)
 		}
+		if p.ShortID == shortID {
+			return st, store.Profile{}, fmt.Errorf("%w: shortId повторяется", ErrInput)
+		}
 	}
-	p := store.Profile{Name: name, ID: id, Created: now.UTC().Truncate(time.Second), Enabled: true}
+	p := store.Profile{Name: name, ID: id, ShortID: shortID, Created: now.UTC().Truncate(time.Second), Enabled: true}
 	st.Profiles = append(slices.Clone(st.Profiles), p)
 	return st, p, nil
 }

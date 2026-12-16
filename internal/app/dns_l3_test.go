@@ -108,7 +108,7 @@ func TestL3ClientDNSHijacked(t *testing.T) {
 			}
 			t.Cleanup(func() { os.RemoveAll(dir) })
 			sock := dir + "/client.sock"
-			cr, err := cfgm.RenderClient(st, st.Profiles[0].ID, sock)
+			cr, err := cfgm.RenderClient(st, st.Profiles[0].ID, st.Profiles[0].ShortID, sock)
 			if err != nil {
 				t.Fatal(err)
 			}

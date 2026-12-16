@@ -29,7 +29,7 @@ func fakeStore(t *testing.T) (*Store, *platform.Fake) {
 
 func golden(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("testdata/state-v4.json")
+	b, err := os.ReadFile("testdata/state-v5.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Profiles[0].Name != "phone" || st.Server.Port != 443 || st.Inbounds[0].Reality.ShortIDs[0] != "0123456789abcdef" {
+	if st.Profiles[0].Name != "phone" || st.Server.Port != 443 || st.Profiles[0].ShortID != "0123456789abcdef" {
 		t.Fatalf("разобрано неверно: %+v", st)
 	}
 	if err := s.Save(st); err != nil {
@@ -81,7 +81,7 @@ func TestLoadRejects(t *testing.T) {
 		{"нет файла", "", ErrNoState},
 		{"не JSON", "{", ErrSchema},
 		{"нет schema_version", `{"server":{}}`, ErrSchema},
-		{"новее сборки", `{"schema_version":5}`, ErrNewerSchema},
+		{"новее сборки", `{"schema_version":6}`, ErrNewerSchema},
 		{"старее без миграции", `{"schema_version":0}`, ErrSchema},
 		{"неизвестное поле", strings.Replace(cur, `"server"`, `"bogus":1,"server"`, 1), ErrSchema},
 		{"данные после документа", cur + "{}", ErrSchema},
@@ -89,11 +89,15 @@ func TestLoadRejects(t *testing.T) {
 		{"только версия", `{"schema_version":3}`, ErrSchema},
 		{"id служебного клиента не UUID", strings.Replace(cur, `"id": ""`, `"id": "x"`, 1), ErrSchema},
 		{"нет selftest", strings.Replace(cur, `"selftest": {
-    "id": ""
+    "id": "",
+    "short_id": ""
   },`, ``, 1), ErrSchema},
-		{"null вместо списка", strings.Replace(cur, `"short_ids": [
-          "0123456789abcdef"
-        ]`, `"short_ids": null`, 1), ErrSchema},
+		{"null вместо списка", strings.Replace(cur, `"server_names": [
+          "example.com"
+        ]`, `"server_names": null`, 1), ErrSchema},
+		{"shortId профиля пуст", strings.Replace(cur, `"short_id": "0123456789abcdef"`, `"short_id": ""`, 1), ErrSchema},
+		{"shortId профиля не hex", strings.Replace(cur, `"short_id": "0123456789abcdef"`, `"short_id": "xyz"`, 1), ErrSchema},
+		{"shortId самопроверки не hex", strings.Replace(cur, `"short_id": ""`, `"short_id": "xyz"`, 1), ErrSchema},
 		{"null вместо объекта", strings.Replace(cur, `"params": {
         "path": "/example"
       }`, `"params": null`, 1), ErrSchema},
@@ -131,7 +135,7 @@ func TestSaveRejectsForeignSchema(t *testing.T) {
 // Миграции (ADR-0032, ADR-0041): старый файл любой версии → Load → Save → файл текущей схемы;
 // служебный клиент остаётся пустым — его заполняет транзакция app, метка правила UFW — ложь.
 func TestMigrationOldFileToNewFile(t *testing.T) {
-	for _, name := range []string{"state-v1.json", "state-v2.json", "state-v3.json"} {
+	for _, name := range []string{"state-v1.json", "state-v2.json", "state-v3.json", "state-v4.json"} {
 		t.Run(name, func(t *testing.T) {
 			s, f := fakeStore(t)
 			old, err := os.ReadFile("testdata/" + name)
@@ -143,7 +147,10 @@ func TestMigrationOldFileToNewFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if st.SchemaVersion != 4 || st.XM != (XM{}) || st.Selftest.ID != "" || st.Firewall.UFWRule {
+			// Схема 5 (ADR-0054): профиль получает прежний общий shortId — его ссылка работает;
+			// самопроверка — пустой, свой создаёт транзакция app.
+			if st.SchemaVersion != 5 || st.XM != (XM{}) || st.Selftest != (Selftest{}) || st.Firewall.UFWRule ||
+				st.Profiles[0].ShortID != "0123456789abcdef" {
 				t.Fatalf("после миграции: версия %d, selftest %q, firewall %+v", st.SchemaVersion, st.Selftest.ID, st.Firewall)
 			}
 			if err := s.Save(st); err != nil {
@@ -152,6 +159,41 @@ func TestMigrationOldFileToNewFile(t *testing.T) {
 			got, _ := f.FS().ReadFile(StatePath)
 			if string(got) != string(golden(t)) {
 				t.Fatalf("после миграции:\n%s", got)
+			}
+		})
+	}
+}
+
+// Миграция 4 → 5 (ADR-0054) отвергает испорченный файл, а не даёт профилям пустой shortId.
+func TestMigrationV4RejectsBadShortIDs(t *testing.T) {
+	v4, err := os.ReadFile("testdata/state-v4.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := `"short_ids": [
+          "0123456789abcdef"
+        ]`
+	inbound := strings.Index(string(v4), `{
+      "preset"`)
+	for name, doc := range map[string]string{
+		"нет short_ids":      strings.Replace(string(v4), ids, `"short_ids": []`, 1),
+		"shortId не строка":  strings.Replace(string(v4), ids, `"short_ids": [1]`, 1),
+		"shortId не hex":     strings.Replace(string(v4), ids, `"short_ids": ["xyz"]`, 1),
+		"входящий не объект": string(v4[:inbound]) + `1, ` + string(v4[inbound:]),
+		"разные shortId":     strings.Replace(string(v4), `"inbounds": [`, `"inbounds": [{"reality": {"short_ids": ["aaaaaaaaaaaaaaaa"]}},`, 1),
+		"профиль не объект":  strings.Replace(string(v4), `"profiles": [`, `"profiles": [1, `, 1),
+		"нет selftest": strings.Replace(string(v4), `"selftest": {
+    "id": ""
+  },`, ``, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if doc == string(v4) {
+				t.Fatal("порча не применена")
+			}
+			s, f := fakeStore(t)
+			put(t, f, []byte(doc))
+			if _, err := s.Load(); !errors.Is(err, ErrSchema) {
+				t.Fatalf("ошибка %v, нужна ErrSchema", err)
 			}
 		})
 	}

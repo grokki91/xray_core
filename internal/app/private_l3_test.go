@@ -121,6 +121,11 @@ type egressStand struct {
 	svcPort string                 // порт слушателя на 127.0.0.1
 	serve   func(addr string) bool // ещё один адрес того же слушателя
 	run     func(cfg []byte, target string) bool
+	// state — состояние стенда; render — конфигурация сервера из состояния; runAs — run с
+	// клиентом из id и shortId.
+	state  store.State
+	render func(st store.State) []byte
+	runAs  func(cfg []byte, id, shortID, target string) bool
 }
 
 func newEgressStand(t *testing.T, v string) egressStand {
@@ -186,9 +191,13 @@ func newEgressStand(t *testing.T, v string) egressStand {
 	st.Inbounds[0].Reality.PrivateKey, st.Inbounds[0].Reality.PublicKey = keys.Private, keys.Public
 
 	cfgm := config.New(f)
-	r, err := cfgm.Render(st, json.RawMessage(`{"loglevel":"none"}`))
-	if err != nil {
-		t.Fatal(err)
+	render := func(st store.State) []byte {
+		t.Helper()
+		r, err := cfgm.Render(st, json.RawMessage(`{"loglevel":"none"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Data
 	}
 	dir, err := os.MkdirTemp("", "xm")
 	if err != nil {
@@ -196,10 +205,7 @@ func newEgressStand(t *testing.T, v string) egressStand {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := dir + "/client.sock"
-	cr, err := cfgm.RenderClient(st, st.Profiles[0].ID, sock)
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	client := func() *http.Client {
 		// Прокси нужен ради абсолютного адреса в строке запроса: соединение всё равно идёт в
 		// сокет клиента.
@@ -214,8 +220,12 @@ func newEgressStand(t *testing.T, v string) egressStand {
 
 	// run запускает сервер с конфигурацией cfg и клиента, отправляет запрос к target через
 	// тоннель и возвращает, дошло ли соединение до слушателя.
-	run := func(cfg []byte, target string) bool {
+	runAs := func(cfg []byte, id, shortID, target string) bool {
 		t.Helper()
+		cr, err := cfgm.RenderClient(st, id, shortID, sock)
+		if err != nil {
+			t.Fatal(err)
+		}
 		srv, err := f.Start(rc, platform.Command{Program: "xray", Version: v, Args: []string{"run", "-c", "stdin:"}, Stdin: cfg})
 		if err != nil {
 			t.Fatal(err)
@@ -236,7 +246,12 @@ func newEgressStand(t *testing.T, v string) egressStand {
 		}
 		return hits.Load() > before
 	}
-	return egressStand{cfg: r.Data, svcPort: svcPort, serve: serve, run: run}
+	run := func(cfg []byte, target string) bool {
+		t.Helper()
+		return runAs(cfg, st.Profiles[0].ID, st.Profiles[0].ShortID, target)
+	}
+	return egressStand{cfg: render(st), svcPort: svcPort, serve: serve, run: run,
+		state: st, render: render, runAs: runAs}
 }
 
 // allowLoopback вставляет перед запретом правило allow для 127.0.0.1 — только для контроля.

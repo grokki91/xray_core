@@ -61,13 +61,18 @@ func (a *App) ProfileAdd(ctx context.Context, name string, o ShareOptions) (Prof
 		return ProfileView{}, err
 	}
 	a.s.Redactor.Register("uuid", id)
+	sid, err := a.s.Security.NewShortID()
+	if err != nil {
+		return ProfileView{}, err
+	}
+	a.s.Redactor.Register("short-id", sid)
 	var view ProfileView
 	err = a.Apply(ctx, Change{Reason: "profile-add", Edit: func(st store.State) (store.State, error) {
 		n := name
 		if n == "" {
 			n = a.s.Profile.NextName(st)
 		}
-		st, p, err := a.s.Profile.Add(st, n, id, a.s.Now())
+		st, p, err := a.s.Profile.Add(st, n, id, sid, a.s.Now())
 		if err != nil {
 			return st, profileErr(err)
 		}

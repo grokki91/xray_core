@@ -151,8 +151,8 @@ type Store interface {
 - Загрузка: версия схемы → миграции по шагу N → N+1 на разобранном JSON → строгий разбор
   (неизвестное поле, лишние данные, неверный тип — ошибка) → документ обязан совпасть со своей
   записью из `State` (пропущенное поле, `null`, ключ в другом регистре, повтор ключа — ошибка)
-  → правила содержимого (порт, адрес, хотя бы один входящий с ключами и shortId, список
-  профилей). Состояние новее сборки — отказ «обновите xm». Мигрированное состояние пишет
+  → правила содержимого (порт, адрес, хотя бы один входящий с ключами, список профилей,
+  shortId у каждого профиля). Состояние новее сборки — отказ «обновите xm». Мигрированное состояние пишет
   следующий `Save`.
 - Журнал транзакции `/var/lib/xm/tx/pending.json`: снимок, прежние версия ядра, юнит, активность
   службы и порт; `WriteTx` не перезаписывает существующий. `Restore` схему не проверяет: снимок мог
@@ -253,7 +253,7 @@ type Manager interface {
 }
 
 type Rendered struct { Data []byte; SHA256 string }  // SHA256 → applied.config_sha256
-RenderClient(st store.State, id, socket string) (Rendered, error) // клиент самопроверки и L3 из состояния ([ADR-0032](../adr/0032-selftest-client-and-l3-target.md))
+RenderClient(st store.State, id, shortID, socket string) (Rendered, error) // клиент самопроверки и L3 из состояния ([ADR-0032](../adr/0032-selftest-client-and-l3-target.md))
 
 type Preset interface {  // каталог пресетов: config/preset
     ID() string                                   // например "reality-xhttp"
@@ -280,7 +280,8 @@ type Preset interface {  // каталог пресетов: config/preset
 - Ручная правка файла — дрейф: `status` показывает его, следующее применение сохраняет
   изменённый файл в снимок и перезаписывает.
 - Входящий в MVP один; в `clients` попадают только включённые профили и служебный клиент
-  самопроверки (`selftest.id`, если он задан).
+  самопроверки (`selftest.id`, если он задан); в `shortIds` — их `short_id` по возрастанию без
+  повторов ([ADR-0054](../adr/0054-short-id-per-profile.md)).
 - `RenderClient` — конфигурация клиента самопроверки из состояния, тот же источник, что у ссылки
   профиля: входящий `http` на сокете Unix `<сокет>,0600` без порта, исходящий — `vless` к первому
   из адресов «домен, IPv4, IPv6» с `Outbound` пресета (fp `chrome`, flow пустой, mode `auto`);
@@ -302,7 +303,7 @@ type Preset interface {  // каталог пресетов: config/preset
 
 ```go
 type Manager interface {  // над store.State, без записи: изменение проводит транзакция app
-    Add(st store.State, name, id string, now time.Time) (store.State, store.Profile, error)
+    Add(st store.State, name, id, shortID string, now time.Time) (store.State, store.Profile, error)
     List(st store.State) []store.Profile          // в порядке создания
     Get(st store.State, name string) (store.Profile, error)
     Remove(st store.State, name string) (store.State, error)
@@ -326,8 +327,9 @@ func Check(client, presetID string) error            // ErrIncompatible с пр�
 ```
 
 - Имя профиля: `[a-z0-9][a-z0-9_-]{0,31}`; оно же — метка в URI. Идентификатор клиента — UUID v4
-  от `security.NewClientID`; передаёт его `app` (менеджеры друг друга не импортируют). Ошибки:
-  `ErrInput` (имя, идентификатор, повтор идентификатора), `ErrExists`, `ErrNotFound`; в ошибках нет
+  от `security.NewClientID`, shortId — от `security.NewShortID` ([ADR-0054](../adr/0054-short-id-per-profile.md));
+  передаёт их `app` (менеджеры друг друга не импортируют). Ошибки:
+  `ErrInput` (имя, идентификатор, shortId, повтор идентификатора или shortId), `ErrExists`, `ErrNotFound`; в ошибках нет
   идентификатора. Профиль создаётся включённым. Фаза 3, шаг 2.
 - `Endpoint` — адрес (IPv4, IPv6 без скобок и зоны, домен), порт и параметры пресета явными
   полями (`Preset`, `SNI`, `PublicKey`, `ShortID`, `Path`); один профиль экспортируется для
@@ -344,7 +346,7 @@ func Check(client, presetID string) error            // ErrIncompatible с пр�
   и `compat` друг друга не импортируют; ID пресета приходит в `Endpoint.Preset` от `app`, их
   константы — только проверка. Фаза 3, шаг 4.
 - `Share` берёт параметры ссылки из состояния (первое входящее: `server_names[0]`, `public_key`,
-  `short_ids[0]`, `params.path`, порт сервера) и строит `uri` на каждый заданный адрес. `client`
+  `params.path`, порт сервера; `short_id` — профиля) и строит `uri` на каждый заданный адрес. `client`
   задан — совместимость проверяется до построения: `ErrIncompatible` с причиной из таблицы без
   ссылок, `ErrUnknownClient` — ошибка ввода. `client` пуст — ссылки строятся, а клиенты, которым
   они не подойдут, возвращаются в `Unfit` (предупреждение, не ошибка). `address` вне адресов

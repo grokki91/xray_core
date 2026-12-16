@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,13 +38,13 @@ func state() store.State {
 			Preset: "reality-xhttp",
 			Reality: store.Reality{
 				Target: "example.com:443", ServerNames: []string{"example.com"},
-				PrivateKey: fakeKey, PublicKey: fakeKey, ShortIDs: []string{"0123456789abcdef"},
+				PrivateKey: fakeKey, PublicKey: fakeKey,
 			},
 			Params: map[string]string{"path": "/example"},
 		}},
 		Profiles: []store.Profile{
-			{Name: "phone", ID: idPhone, Enabled: true},
-			{Name: "laptop", ID: idLaptop, Enabled: false},
+			{Name: "phone", ID: idPhone, ShortID: "0123456789abcdef", Enabled: true},
+			{Name: "laptop", ID: idLaptop, ShortID: "fedcba9876543210", Enabled: false},
 		},
 	}
 }
@@ -81,9 +82,12 @@ func TestRenderOnlyEnabledProfiles(t *testing.T) {
 	}
 }
 
+// Без профилей во входящем остаётся только самопроверка (ADR-0032): shortIds не пуст — его
+// shortId (ADR-0054).
 func TestRenderNoProfilesIsValidDocument(t *testing.T) {
 	st := state()
 	st.Profiles = nil
+	st.Selftest = store.Selftest{ID: idSelftest, ShortID: "aaaaaaaaaaaaaaaa"}
 	var doc struct {
 		Inbounds []struct {
 			Settings struct {
@@ -94,8 +98,8 @@ func TestRenderNoProfilesIsValidDocument(t *testing.T) {
 	if err := json.Unmarshal(render(t, st).Data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Inbounds[0].Settings.Clients == nil || len(doc.Inbounds[0].Settings.Clients) != 0 {
-		t.Fatal("без профилей нужен пустой список clients, не null")
+	if len(doc.Inbounds[0].Settings.Clients) != 1 {
+		t.Fatalf("без профилей нужен один клиент самопроверки: %d", len(doc.Inbounds[0].Settings.Clients))
 	}
 }
 
@@ -416,12 +420,44 @@ func TestRenderIncludesSelftestClient(t *testing.T) {
 func clientState() store.State {
 	st := state()
 	st.Server.Addresses = store.Addresses{IPv4: "203.0.113.10", IPv6: "2001:db8::10"}
-	st.Selftest.ID = idSelftest
+	st.Selftest = store.Selftest{ID: idSelftest, ShortID: "0123456789abcdef"}
 	return st
 }
 
+// shortIds сервера — shortId включённых профилей и самопроверки (ADR-0054): удалённый и
+// выключенный профиль REALITY не проходят; общий shortId прежних профилей — один раз.
+func TestRenderShortIDsFromProfiles(t *testing.T) {
+	st := state()
+	st.Selftest = store.Selftest{ID: idSelftest, ShortID: "aaaaaaaaaaaaaaaa"}
+	st.Profiles = append(st.Profiles,
+		store.Profile{Name: "old", ID: "00000000-0000-4000-8000-000000000033", ShortID: "0123456789abcdef", Enabled: true},
+		store.Profile{Name: "tab", ID: "00000000-0000-4000-8000-000000000044", ShortID: "1111111111111111", Enabled: true})
+	ids := func(st store.State) []string {
+		var doc struct {
+			Inbounds []struct {
+				StreamSettings struct {
+					RealitySettings struct {
+						ShortIDs []string `json:"shortIds"`
+					} `json:"realitySettings"`
+				} `json:"streamSettings"`
+			} `json:"inbounds"`
+		}
+		if err := json.Unmarshal(render(t, st).Data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Inbounds[0].StreamSettings.RealitySettings.ShortIDs
+	}
+	if got := ids(st); !slices.Equal(got, []string{"0123456789abcdef", "1111111111111111", "aaaaaaaaaaaaaaaa"}) {
+		t.Fatalf("shortIds %v", got)
+	}
+	st.Profiles = slices.DeleteFunc(st.Profiles, func(p store.Profile) bool { return p.Name == "tab" })
+	if got := ids(st); slices.Contains(got, "1111111111111111") || slices.Contains(got, "fedcba9876543210") {
+		t.Fatalf("удалённый или выключенный профиль в shortIds: %v", got)
+	}
+}
+
 func TestRenderClientMatchesGolden(t *testing.T) {
-	r, err := New(nil).RenderClient(clientState(), idSelftest, "/run/xm/selftest.sock")
+	r, err := New(nil).RenderClient(clientState(), idSelftest, "0123456789abcdef", "/run/xm/selftest.sock")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +468,7 @@ func TestRenderClientMatchesGolden(t *testing.T) {
 	if !bytes.Equal(r.Data, want) {
 		t.Fatalf("клиент расходится с эталоном:\n%s", r.Data)
 	}
-	again, _ := New(nil).RenderClient(clientState(), idSelftest, "/run/xm/selftest.sock")
+	again, _ := New(nil).RenderClient(clientState(), idSelftest, "0123456789abcdef", "/run/xm/selftest.sock")
 	if again.SHA256 != r.SHA256 {
 		t.Fatal("одно состояние дало разные файлы")
 	}
@@ -442,12 +478,12 @@ func TestRenderClientMatchesGolden(t *testing.T) {
 func TestRenderClientAddressOrder(t *testing.T) {
 	st := clientState()
 	st.Server.Addresses = store.Addresses{IPv6: "2001:db8::10"}
-	r, err := New(nil).RenderClient(st, idSelftest, "/run/xm/selftest.sock")
+	r, err := New(nil).RenderClient(st, idSelftest, "0123456789abcdef", "/run/xm/selftest.sock")
 	if err != nil || !strings.Contains(string(r.Data), `"address": "2001:db8::10"`) {
 		t.Fatalf("только IPv6: %v\n%s", err, r.Data)
 	}
 	st.Server.Addresses = store.Addresses{IPv4: "203.0.113.10", Domain: "vpn.example.com"}
-	r, err = New(nil).RenderClient(st, idSelftest, "/run/xm/selftest.sock")
+	r, err = New(nil).RenderClient(st, idSelftest, "0123456789abcdef", "/run/xm/selftest.sock")
 	if err != nil || !strings.Contains(string(r.Data), `"address": "vpn.example.com"`) {
 		t.Fatalf("домен первый: %v\n%s", err, r.Data)
 	}
@@ -468,7 +504,7 @@ func TestRenderClientRejects(t *testing.T) {
 	} {
 		st := clientState()
 		c.mut(&st)
-		if _, err := New(nil).RenderClient(st, c.id, c.sock); !errorsIs(err, ErrState) {
+		if _, err := New(nil).RenderClient(st, c.id, "0123456789abcdef", c.sock); !errorsIs(err, ErrState) {
 			t.Errorf("%s: %v, нужна ErrState", name, err)
 		}
 	}

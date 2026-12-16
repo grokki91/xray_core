@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/grokki91/xray_core/internal/config/preset"
@@ -54,23 +55,28 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 	if err != nil {
 		return Rendered{}, fmt.Errorf("%w: %w", ErrState, err)
 	}
-	var ids []string
+	var ids, sids []string
 	for _, pf := range st.Profiles {
 		if pf.Enabled {
 			ids = append(ids, pf.ID)
+			sids = append(sids, pf.ShortID)
 		}
 	}
 	// Служебный клиент самопроверки — последним: он не профиль, но входит в clients сервера
 	// (ADR-0032); пустой id — клиента ещё нет.
 	if st.Selftest.ID != "" {
 		ids = append(ids, st.Selftest.ID)
+		sids = append(sids, st.Selftest.ShortID)
 	}
+	// shortIds сервера — только shortId профилей и самопроверки (ADR-0054): удалённый или
+	// выключенный профиль больше не проходит REALITY. Общий shortId профилей до схемы 5 — один раз.
+	sids = slices.Compact(slices.Sorted(slices.Values(sids)))
 	inbound, err := pr.Inbound(preset.Params{
 		Port:        st.Server.Port,
 		Target:      in.Reality.Target,
 		ServerNames: in.Reality.ServerNames,
 		PrivateKey:  in.Reality.PrivateKey,
-		ShortIDs:    in.Reality.ShortIDs,
+		ShortIDs:    sids,
 		ClientIDs:   ids,
 		Options:     in.Params,
 	})
@@ -117,7 +123,7 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 // ссылки профиля (ADR-0032): входящий — HTTP на сокете Unix по пути socket (права 0600), исходящий —
 // VLESS к серверу с этим пресетом. Адрес сервера — первый из порядка «домен, IPv4, IPv6», как у
 // ссылки по умолчанию. Разборщика ссылок нет: параметры берутся из состояния.
-func (m *Manager) RenderClient(st store.State, id, socket string) (Rendered, error) {
+func (m *Manager) RenderClient(st store.State, id, shortID, socket string) (Rendered, error) {
 	if len(st.Inbounds) != 1 {
 		return Rendered{}, fmt.Errorf("%w: входящих %d, нужен один", ErrState, len(st.Inbounds))
 	}
@@ -130,13 +136,13 @@ func (m *Manager) RenderClient(st store.State, id, socket string) (Rendered, err
 	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || strings.ContainsAny(socket, ",@\x00") {
 		return Rendered{}, fmt.Errorf("%w: сокет клиента: нужен абсолютный очищенный путь", ErrState)
 	}
-	if len(in.Reality.ServerNames) == 0 || len(in.Reality.ShortIDs) == 0 {
-		return Rendered{}, fmt.Errorf("%w: во входящем нет имён или shortId", ErrState)
+	if len(in.Reality.ServerNames) == 0 {
+		return Rendered{}, fmt.Errorf("%w: во входящем нет имён", ErrState)
 	}
 	host := cmp.Or(st.Server.Addresses.Domain, st.Server.Addresses.IPv4, st.Server.Addresses.IPv6)
 	out, err := pr.Outbound(preset.ClientParams{
 		Host: host, Port: st.Server.Port, ID: id, SNI: in.Reality.ServerNames[0],
-		PublicKey: in.Reality.PublicKey, ShortID: in.Reality.ShortIDs[0], Options: in.Params,
+		PublicKey: in.Reality.PublicKey, ShortID: shortID, Options: in.Params,
 	})
 	if err != nil {
 		return Rendered{}, fmt.Errorf("%w: %w", ErrState, err)

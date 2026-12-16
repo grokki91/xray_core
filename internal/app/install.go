@@ -257,6 +257,7 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 		return InstallResult{}, err
 	}
 	a.s.Redactor.Register("uuid", clientID)
+	a.s.Redactor.Register("short-id", shortID)
 	st := store.State{
 		SchemaVersion: store.SchemaVersion,
 		Server:        store.Server{Addresses: addr, Port: in.port},
@@ -264,7 +265,7 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 			Preset: presetID,
 			Reality: store.Reality{
 				Target: fmt.Sprintf("%s:%d", sni, targetPort), ServerNames: []string{sni},
-				PrivateKey: keys.Private, PublicKey: keys.Public, ShortIDs: []string{shortID},
+				PrivateKey: keys.Private, PublicKey: keys.Public,
 			},
 			Params: map[string]string{},
 		}},
@@ -275,7 +276,7 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 		Firewall: store.Firewall{UFWRule: facts.Firewall.CanAllow},
 	}
 	// Первый профиль создаётся в той же транзакции: установка завершается рабочей ссылкой.
-	st, first, err := a.s.Profile.Add(st, a.s.Profile.NextName(st), clientID, a.s.Now())
+	st, first, err := a.s.Profile.Add(st, a.s.Profile.NextName(st), clientID, shortID, a.s.Now())
 	if err != nil {
 		return InstallResult{}, err
 	}

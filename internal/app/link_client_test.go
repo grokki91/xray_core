@@ -31,7 +31,7 @@ func TestLinkAndClientCarrySameParameters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := config.New(nil).RenderClient(st, st.Profiles[0].ID, "/run/xm/selftest.sock")
+			r, err := config.New(nil).RenderClient(st, st.Profiles[0].ID, st.Profiles[0].ShortID, "/run/xm/selftest.sock")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -86,6 +86,41 @@ func TestProfileAddListShowRemove(t *testing.T) {
 	}
 }
 
+// У профиля свой shortId (ADR-0054): ссылка несёт его, конфигурация — тоже; удаление профиля
+// убирает его shortId из конфигурации, shortId соседа и самопроверки остаются.
+func TestProfileOwnShortID(t *testing.T) {
+	s := installed(t)
+	for _, n := range []string{"phone", "laptop"} {
+		if _, err := s.app.ProfileAdd(ctx(t), n, ShareOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := s.app.s.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone, laptop, self := st.Profiles[0].ShortID, st.Profiles[1].ShortID, st.Selftest.ShortID
+	if phone == "" || phone == laptop || phone == self || laptop == self {
+		t.Fatalf("shortId не свои: %q %q %q", phone, laptop, self)
+	}
+	cfg := readConfig(t, s)
+	for _, v := range []string{phone, laptop, self} {
+		if !strings.Contains(cfg, v) {
+			t.Fatalf("shortId %q не попал в конфигурацию", v)
+		}
+	}
+	if got, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{}); err != nil || !strings.Contains(got.Links[0].URI, "sid="+phone) {
+		t.Fatalf("ссылка без своего shortId: %+v %v", got, err)
+	}
+	if err := s.app.ProfileRemove(ctx(t), "phone"); err != nil {
+		t.Fatal(err)
+	}
+	cfg = readConfig(t, s)
+	if strings.Contains(cfg, phone) || !strings.Contains(cfg, laptop) || !strings.Contains(cfg, self) {
+		t.Fatalf("после удаления shortIds неверны:\n%s", cfg)
+	}
+}
+
 // Отказ до изменения: система не тронута, снимка нет.
 func TestProfileRefusals(t *testing.T) {
 	s := installed(t)

@@ -69,3 +69,4 @@
 | [0051](0051-xray-security-floor.md) | Граница безопасности Xray: отказ у `--to` и `--rollback` ниже неё | Принято |
 | [0052](0052-kernel-and-os-updates-in-diag.md) | Ядро и автообновления ОС — наблюдения `xm diag` | Принято |
 | [0053](0053-own-server-addresses-and-cgnat-blocked.md) | Собственные адреса сервера и CGNAT в запрете назначений | Принято |
+| [0054](0054-short-id-per-profile.md) | Свой shortId у каждого профиля | Принято |

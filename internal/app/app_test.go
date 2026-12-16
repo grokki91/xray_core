@@ -261,13 +261,14 @@ func stateOf(profiles ...string) store.State {
 		Inbounds: []store.Inbound{{
 			Preset: "reality-xhttp",
 			Reality: store.Reality{Target: "example.com:443", ServerNames: []string{"example.com"},
-				PrivateKey: secretKey, PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ShortIDs: []string{"0123456789abcdef"}},
+				PrivateKey: secretKey, PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
 			Params: map[string]string{"path": "/example"},
 		}},
 		Profiles: []store.Profile{},
 	}
 	for i, n := range profiles {
-		st.Profiles = append(st.Profiles, store.Profile{Name: n, ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), Enabled: true})
+		st.Profiles = append(st.Profiles, store.Profile{Name: n, ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1),
+			ShortID: fmt.Sprintf("%016x", i+1), Enabled: true})
 	}
 	return st
 }

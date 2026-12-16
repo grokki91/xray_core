@@ -24,7 +24,7 @@ const (
 )
 
 // SchemaVersion — версия схемы, которую пишет эта сборка.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 var (
 	ErrNoState     = errors.New("состояния нет: xm не установлен")
@@ -38,7 +38,7 @@ type migration func(doc map[string]any) (map[string]any, error)
 
 // migrations — шаги миграции по исходной версии.
 func migrations() map[int]migration {
-	return map[int]migration{1: addSelftest, 2: addFirewall, 3: addXM}
+	return map[int]migration{1: addSelftest, 2: addFirewall, 3: addXM, 4: shortIDPerProfile}
 }
 
 // addSelftest: версия 2 добавляет служебного клиента самопроверки; поле пустое, id создаёт
@@ -70,6 +70,49 @@ func addXM(doc map[string]any) (map[string]any, error) {
 	doc["xm"] = map[string]any{"version": "", "previous": ""}
 	return doc, nil
 }
+
+// shortIDPerProfile: версия 5 переносит shortId из входящего в профили (ADR-0054). Каждый
+// профиль получает прежний общий shortId первого входящего — его ссылка продолжает работать;
+// самопроверка получает пустой, свой создаст следующая транзакция app.
+func shortIDPerProfile(doc map[string]any) (map[string]any, error) {
+	ins, _ := doc["inbounds"].([]any)
+	if len(ins) == 0 {
+		return nil, fmt.Errorf("%w: в версии 4 нет входящих", ErrSchema)
+	}
+	// Ссылки строились по short_ids[0] первого входящего; другой shortId у другого входящего
+	// миграция молча потеряла бы — такой файл отвергается.
+	var shared string
+	for i, x := range ins {
+		in, _ := x.(map[string]any)
+		r, _ := in["reality"].(map[string]any)
+		ids, _ := r["short_ids"].([]any)
+		if len(ids) == 0 {
+			return nil, fmt.Errorf("%w: в версии 4 у входящего %d нет short_ids", ErrSchema, i)
+		}
+		first, _ := ids[0].(string)
+		if !reShortID.MatchString(first) || (i > 0 && first != shared) {
+			return nil, fmt.Errorf("%w: в версии 4 у входящего %d негодный short_ids", ErrSchema, i)
+		}
+		shared = first
+		delete(r, "short_ids")
+	}
+	profiles, _ := doc["profiles"].([]any)
+	for _, x := range profiles {
+		pf, ok := x.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%w: в версии 4 профиль не объект", ErrSchema)
+		}
+		pf["short_id"] = shared
+	}
+	sel, ok := doc["selftest"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: в версии 4 нет selftest", ErrSchema)
+	}
+	sel["short_id"] = ""
+	return doc, nil
+}
+
+var reShortID = regexp.MustCompile(`^([0-9a-f]{2}){1,8}$`)
 
 var reUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -241,12 +284,19 @@ func (s *Store) check(st State) error {
 		return bad("нет списка профилей")
 	case st.Selftest.ID != "" && !reUUID.MatchString(st.Selftest.ID):
 		return bad("selftest.id не UUID")
+	case st.Selftest.ShortID != "" && !reShortID.MatchString(st.Selftest.ShortID):
+		return bad("selftest.short_id не shortId")
+	}
+	for i, p := range st.Profiles {
+		if !reShortID.MatchString(p.ShortID) {
+			return bad("профиль %d: short_id не shortId", i)
+		}
 	}
 	for i, in := range st.Inbounds {
 		r := in.Reality
 		if in.Preset == "" || in.Params == nil || r.Target == "" || len(r.ServerNames) == 0 || r.PrivateKey == "" ||
-			r.PublicKey == "" || len(r.ShortIDs) == 0 {
-			return bad("входящий %d: не заполнены пресет, параметры, цель, имена, ключи или shortId", i)
+			r.PublicKey == "" {
+			return bad("входящий %d: не заполнены пресет, параметры, цель, имена или ключи", i)
 		}
 	}
 	return nil

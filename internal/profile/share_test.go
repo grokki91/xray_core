@@ -21,11 +21,10 @@ func shareState() store.State {
 			Preset: "reality-xhttp",
 			Reality: store.Reality{
 				ServerNames: []string{"www.example.com"}, PublicKey: strings.Repeat("A", 43),
-				ShortIDs: []string{"0123456789abcdef"},
 			},
 			Params: map[string]string{"path": "/x"},
 		}},
-		Profiles: []store.Profile{{Name: "phone", ID: id(1), Enabled: true}},
+		Profiles: []store.Profile{{Name: "phone", ID: id(1), ShortID: "0123456789abcdef", Enabled: true}},
 		Core:     store.Core{Version: "26.11.9"},
 	}
 }

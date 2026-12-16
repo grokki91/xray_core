@@ -66,7 +66,7 @@ func TestL3ReferenceConfigPassesXray(t *testing.T) {
 				t.Fatalf("Xray %s отверг эталон с dns: %v", v, err)
 			}
 			// Конфигурация клиента самопроверки (ADR-0032) — тот же набор версий и тот же стенд.
-			cr, err := m.RenderClient(clientState(), idSelftest, "/run/xm/selftest.sock")
+			cr, err := m.RenderClient(clientState(), idSelftest, "0123456789abcdef", "/run/xm/selftest.sock")
 			if err != nil {
 				t.Fatal(err)
 			}

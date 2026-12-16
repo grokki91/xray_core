@@ -37,7 +37,7 @@
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "server": {
     "addresses": {"ipv4": "203.0.113.10", "ipv6": "2001:db8::10", "domain": ""},
     "port": 443
@@ -49,16 +49,15 @@
         "target": "example.com:443",
         "server_names": ["example.com"],
         "private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        "short_ids": ["0123456789abcdef"]
+        "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
       },
       "params": {"path": "/example"}
     }
   ],
   "profiles": [
-    {"name": "phone", "id": "00000000-0000-4000-8000-000000000001", "created": "2026-01-01T00:00:00Z", "enabled": true}
+    {"name": "phone", "id": "00000000-0000-4000-8000-000000000001", "short_id": "0123456789abcdef", "created": "2026-01-01T00:00:00Z", "enabled": true}
   ],
-  "selftest": {"id": "00000000-0000-4000-8000-0000000000aa"},
+  "selftest": {"id": "00000000-0000-4000-8000-0000000000aa", "short_id": "fedcba9876543210"},
   "dns": {"doh": ["https://1.1.1.1/dns-query"], "strategy": "UseIP"},
   "firewall": {"ufw_rule": false},
   "core": {"version": "26.11.9", "previous": "26.10.31", "hold": false},
@@ -74,6 +73,11 @@
   `profiles`); `config` отрисовывает его в клиентах входящего последним. Пустой id — клиента нет:
   миграция 1 → 2 оставляет его пустым, а любая транзакция `app` с пустым id создаёт UUID через
   `security.NewClientID` (установка — тоже). Секрет класса S1: в снимках, в редакторе — UUID.
+- `profiles[].short_id`, `selftest.short_id` — свой shortId REALITY профиля и самопроверки
+  ([ADR-0054](../adr/0054-short-id-per-profile.md)); `shortIds` сервера `config` выводит из
+  включённых профилей и самопроверки, своего поля во входящем нет. Миграция 4 → 5 даёт профилям
+  прежний общий shortId, самопроверке — пустой: его заполняет транзакция `app`, как `selftest.id`.
+  Секрет класса S1.
 - `xm.version` — версия `xm`, применившая последнюю транзакцию: её правила отрисовали
   конфигурацию; `xm.previous` — версия до последнего `xm update --self`
   ([ADR-0045](../adr/0045-self-update-via-staged-binary.md)). Миграция 3 → 4 ставит пустые строки.

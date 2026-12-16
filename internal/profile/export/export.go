@@ -35,7 +35,7 @@ type Endpoint struct {
 	Preset    string // ID пресета, например "reality-xhttp"
 	SNI       string // одно из server_names
 	PublicKey string // открытый ключ REALITY, base64url без дополнения
-	ShortID   string // один из short_ids
+	ShortID   string // shortId профиля
 	Path      string // путь XHTTP
 }
 

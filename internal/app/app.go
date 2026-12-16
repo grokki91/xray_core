@@ -213,6 +213,18 @@ func (a *App) apply(ctx context.Context, ch Change) (err error) {
 			return err
 		}
 	}
+	// Свой shortId самопроверки (ADR-0054): пустой — после установки или миграции 4 → 5.
+	if ch.State.Selftest.ShortID == "" {
+		if ch.State.Selftest.ShortID, err = a.s.Security.NewShortID(); err != nil {
+			return err
+		}
+		// Совпадение с профилем — сбой источника случайности, как повтор UUID.
+		for _, p := range ch.State.Profiles {
+			if p.ShortID == ch.State.Selftest.ShortID {
+				return errors.New("shortId самопроверки совпал с shortId профиля")
+			}
+		}
+	}
 	// Версия xm, применившая транзакцию (ADR-0045): правила отрисовки — её.
 	ch.State.XM.Version = a.s.XM
 	a.register(ch.State)
@@ -376,10 +388,10 @@ func (a *App) startSelftestClient(ctx context.Context) (diag.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Selftest.ID == "" {
+	if st.Selftest.ID == "" || st.Selftest.ShortID == "" {
 		return nil, errors.New("в состоянии нет служебного клиента самопроверки")
 	}
-	r, err := a.s.Config.RenderClient(st, st.Selftest.ID, diag.SelftestSocket)
+	r, err := a.s.Config.RenderClient(st, st.Selftest.ID, st.Selftest.ShortID, diag.SelftestSocket)
 	if err != nil {
 		return nil, err
 	}
@@ -444,17 +456,16 @@ func (a *App) register(st store.State) {
 	for _, in := range st.Inbounds {
 		r.Register("key", in.Reality.PrivateKey)
 		r.Register("key", in.Reality.PublicKey)
-		for _, id := range in.Reality.ShortIDs {
-			r.Register("short-id", id)
-		}
 		for _, n := range in.Reality.ServerNames {
 			r.Register("domain", n)
 		}
 	}
 	for _, p := range st.Profiles {
 		r.Register("uuid", p.ID)
+		r.Register("short-id", p.ShortID)
 	}
 	r.Register("uuid", st.Selftest.ID)
+	r.Register("short-id", st.Selftest.ShortID)
 	ad := st.Server.Addresses
 	r.Register("server-ip", ad.IPv4)
 	r.Register("server-ip", ad.IPv6)

@@ -114,7 +114,8 @@ func TestInstallFreshMachine(t *testing.T) {
 	in := st.Inbounds[0]
 	if st.Server.Port != 443 || st.Server.Addresses.IPv4 != "203.0.113.10" || in.Preset != "reality-xhttp" ||
 		in.Reality.Target != "example.com:443" || len(in.Reality.ServerNames) != 1 || in.Reality.ServerNames[0] != "example.com" ||
-		in.Reality.PrivateKey == "" || in.Reality.PublicKey == "" || len(in.Reality.ShortIDs) != 1 || len(st.Profiles) != 1 || st.Profiles[0].Name != res.Profile {
+		in.Reality.PrivateKey == "" || in.Reality.PublicKey == "" || len(st.Profiles) != 1 || len(st.Profiles[0].ShortID) != 16 || len(st.Selftest.ShortID) != 16 ||
+		st.Profiles[0].ShortID == st.Selftest.ShortID || st.Profiles[0].Name != res.Profile {
 		t.Fatalf("состояние: %+v", st)
 	}
 	if drift, err := s.app.s.Config.Drift(st); err != nil || drift {
@@ -703,7 +704,7 @@ func TestInstallRegistersValuesWithRedactor(t *testing.T) {
 	}
 	r := st.Inbounds[0].Reality
 	for name, v := range map[string]string{"закрытый ключ": r.PrivateKey, "открытый ключ": r.PublicKey,
-		"shortId": r.ShortIDs[0], "адрес": st.Server.Addresses.IPv4, "sni": r.ServerNames[0]} {
+		"shortId": st.Profiles[0].ShortID, "shortId самопроверки": st.Selftest.ShortID, "адрес": st.Server.Addresses.IPv4, "sni": r.ServerNames[0]} {
 		if got := s.reg.Text("сбой: " + v); strings.Contains(got, v) {
 			t.Errorf("%s не зарегистрирован: %q", name, got)
 		}
