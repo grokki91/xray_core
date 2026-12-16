@@ -52,9 +52,9 @@ xm add [имя]               # создать профиль: ссылка и Q
 xm list                    # профили без секретов
 xm show <имя>              # ссылка и QR повторно
 xm rm <имя>                # удалить профиль
+xm rotate-keys             # сменить ключи: все ссылки станут новыми
 xm update [--check]        # обновить Xray: контроль и автоматический откат
-xm update --rollback       # вернуть предыдущую версию Xray
-xm update --self           # обновить сам xm
+xm update --rollback|--self  # вернуть прежний Xray | обновить сам xm
 xm diag [--export <файл>]  # диагностика; проблемы — код 4
 xm logs [-f] [--since 1h]  # журнал Xray и xm
 xm backup [--list]         # снимок состояния; список снимков
