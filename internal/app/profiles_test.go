@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,11 +76,24 @@ func TestProfileAddListShowRemove(t *testing.T) {
 	if got, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{}); err != nil || !strings.Contains(got.Links[0].URI, pid) {
 		t.Fatalf("показ: %+v %v", got, err)
 	}
+	// У профиля свой shortId (ADR-0054): не служебный, в ссылке и в конфигурации; удаление его снимает.
+	st, err := s.app.s.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := st.Profiles[0].ShortID
+	if sid == "" || slices.Contains(st.Inbounds[0].Reality.ShortIDs, sid) || sid == st.Profiles[1].ShortID ||
+		!strings.Contains(readConfig(t, s), sid) {
+		t.Fatalf("shortId профиля %q: служебные %v, второго %q", sid, st.Inbounds[0].Reality.ShortIDs, st.Profiles[1].ShortID)
+	}
+	if got, _ := s.app.ProfileShow(ctx(t), "phone", ShareOptions{}); !strings.Contains(got.Links[0].URI, "sid="+sid) {
+		t.Fatalf("в ссылке не shortId профиля: %s", got.Links[0].URI)
+	}
 	if err := s.app.ProfileRemove(ctx(t), "phone"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(readConfig(t, s), pid) {
-		t.Fatal("ключ удалённого профиля остался в конфигурации")
+	if strings.Contains(readConfig(t, s), pid) || strings.Contains(readConfig(t, s), sid) {
+		t.Fatal("ключ или shortId удалённого профиля остался в конфигурации")
 	}
 	if _, err := s.app.ProfileShow(ctx(t), "phone", ShareOptions{}); !errors.Is(err, ErrInput) || !errors.Is(err, profile.ErrNotFound) {
 		t.Fatalf("удалённый профиль: %v", err)

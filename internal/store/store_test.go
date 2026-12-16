@@ -29,7 +29,7 @@ func fakeStore(t *testing.T) (*Store, *platform.Fake) {
 
 func golden(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("testdata/state-v4.json")
+	b, err := os.ReadFile("testdata/state-v5.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestLoadRejects(t *testing.T) {
 		{"нет файла", "", ErrNoState},
 		{"не JSON", "{", ErrSchema},
 		{"нет schema_version", `{"server":{}}`, ErrSchema},
-		{"новее сборки", `{"schema_version":5}`, ErrNewerSchema},
+		{"новее сборки", `{"schema_version":6}`, ErrNewerSchema},
 		{"старее без миграции", `{"schema_version":0}`, ErrSchema},
 		{"неизвестное поле", strings.Replace(cur, `"server"`, `"bogus":1,"server"`, 1), ErrSchema},
 		{"данные после документа", cur + "{}", ErrSchema},
@@ -102,6 +102,9 @@ func TestLoadRejects(t *testing.T) {
 		{"нет поля", strings.Replace(cur, `"hold": false`, `"hold_x": false`, 1), ErrSchema},
 		{"пропущено поле", strings.Replace(cur, `,
     "hold": false`, ``, 1), ErrSchema},
+		{"short_id профиля не hex", strings.Replace(cur, `"short_id": "0123456789abcdef"`, `"short_id": "xyz"`, 1), ErrSchema},
+		{"short_id профиля пуст", strings.Replace(cur, `"short_id": "0123456789abcdef"`, `"short_id": ""`, 1), ErrSchema},
+		{"v4 без short_ids", `{"schema_version":4,"inbounds":[{"reality":{"short_ids":[]}}],"profiles":[]}`, ErrSchema},
 		{"порт вне диапазона", strings.Replace(cur, `"port": 443`, `"port": 0`, 1), ErrSchema},
 		{"пустой ключ", strings.Replace(cur, `"private_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"`, `"private_key": ""`, 1), ErrSchema},
 	}
@@ -129,9 +132,9 @@ func TestSaveRejectsForeignSchema(t *testing.T) {
 }
 
 // Миграции (ADR-0032, ADR-0041): старый файл любой версии → Load → Save → файл текущей схемы;
-// служебный клиент остаётся пустым — его заполняет транзакция app, метка правила UFW — ложь.
+// профиль получает прежний общий shortId (ADR-0054), служебный клиент остаётся пустым — его заполняет транзакция app, метка правила UFW — ложь.
 func TestMigrationOldFileToNewFile(t *testing.T) {
-	for _, name := range []string{"state-v1.json", "state-v2.json", "state-v3.json"} {
+	for _, name := range []string{"state-v1.json", "state-v2.json", "state-v3.json", "state-v4.json"} {
 		t.Run(name, func(t *testing.T) {
 			s, f := fakeStore(t)
 			old, err := os.ReadFile("testdata/" + name)
@@ -143,7 +146,7 @@ func TestMigrationOldFileToNewFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if st.SchemaVersion != 4 || st.XM != (XM{}) || st.Selftest.ID != "" || st.Firewall.UFWRule {
+			if st.SchemaVersion != 5 || st.XM != (XM{}) || st.Selftest.ID != "" || st.Firewall.UFWRule {
 				t.Fatalf("после миграции: версия %d, selftest %q, firewall %+v", st.SchemaVersion, st.Selftest.ID, st.Firewall)
 			}
 			if err := s.Save(st); err != nil {

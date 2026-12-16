@@ -267,7 +267,7 @@ func stateOf(profiles ...string) store.State {
 		Profiles: []store.Profile{},
 	}
 	for i, n := range profiles {
-		st.Profiles = append(st.Profiles, store.Profile{Name: n, ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), Enabled: true})
+		st.Profiles = append(st.Profiles, store.Profile{Name: n, ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), ShortID: fmt.Sprintf("%016x", i+1), Enabled: true})
 	}
 	return st
 }

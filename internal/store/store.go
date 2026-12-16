@@ -24,7 +24,7 @@ const (
 )
 
 // SchemaVersion — версия схемы, которую пишет эта сборка.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 var (
 	ErrNoState     = errors.New("состояния нет: xm не установлен")
@@ -38,7 +38,7 @@ type migration func(doc map[string]any) (map[string]any, error)
 
 // migrations — шаги миграции по исходной версии.
 func migrations() map[int]migration {
-	return map[int]migration{1: addSelftest, 2: addFirewall, 3: addXM}
+	return map[int]migration{1: addSelftest, 2: addFirewall, 3: addXM, 4: addProfileShortID}
 }
 
 // addSelftest: версия 2 добавляет служебного клиента самопроверки; поле пустое, id создаёт
@@ -70,6 +70,40 @@ func addXM(doc map[string]any) (map[string]any, error) {
 	doc["xm"] = map[string]any{"version": "", "previous": ""}
 	return doc, nil
 }
+
+// addProfileShortID: версия 5 даёт профилю свой shortId (ADR-0054). Прежние профили получают
+// общий shortId входящего — первый из short_ids: их ссылки продолжают работать.
+func addProfileShortID(doc map[string]any) (map[string]any, error) {
+	ins, _ := doc["inbounds"].([]any)
+	if len(ins) == 0 {
+		return nil, errors.New("в версии 4 нет входящих")
+	}
+	in, _ := ins[0].(map[string]any)
+	r, _ := in["reality"].(map[string]any)
+	ids, _ := r["short_ids"].([]any)
+	if len(ids) == 0 {
+		return nil, errors.New("в версии 4 у входящего нет short_ids")
+	}
+	shared, ok := ids[0].(string)
+	if !ok {
+		return nil, errors.New("в версии 4 short_ids[0] не строка")
+	}
+	ps, _ := doc["profiles"].([]any)
+	for i, v := range ps {
+		p, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("в версии 4 профиль %d не объект", i)
+		}
+		if _, ok := p["short_id"]; ok {
+			return nil, fmt.Errorf("в версии 4 у профиля %d уже есть short_id", i)
+		}
+		p["short_id"] = shared
+	}
+	return doc, nil
+}
+
+// ReShortID — shortId REALITY в состоянии: от 1 до 8 байт в шестнадцатеричной записи.
+var ReShortID = regexp.MustCompile(`^([0-9a-f]{2}){1,8}$`)
 
 var reUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -152,7 +186,7 @@ func (s *Store) migrate(data []byte) ([]byte, error) {
 		}
 		var err error
 		if doc, err = m(doc); err != nil {
-			return nil, fmt.Errorf("миграция с версии %d: %w", v, err)
+			return nil, fmt.Errorf("%w: миграция с версии %d: %v", ErrSchema, v, err)
 		}
 		doc["schema_version"] = v + 1
 	}
@@ -241,6 +275,11 @@ func (s *Store) check(st State) error {
 		return bad("нет списка профилей")
 	case st.Selftest.ID != "" && !reUUID.MatchString(st.Selftest.ID):
 		return bad("selftest.id не UUID")
+	}
+	for i, p := range st.Profiles {
+		if !ReShortID.MatchString(p.ShortID) {
+			return bad("профиль %d: short_id не 1…8 байт в hex", i)
+		}
 	}
 	for i, in := range st.Inbounds {
 		r := in.Reality

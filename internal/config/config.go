@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/grokki91/xray_core/internal/config/preset"
@@ -54,10 +55,16 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 	if err != nil {
 		return Rendered{}, fmt.Errorf("%w: %w", ErrState, err)
 	}
+	// shortIds сервера — служебные и включённых профилей (ADR-0054): shortId удалённого или
+	// выключенного профиля не проходит REALITY, если его не делит другой.
 	var ids []string
+	shortIDs := slices.Clone(in.Reality.ShortIDs)
 	for _, pf := range st.Profiles {
 		if pf.Enabled {
 			ids = append(ids, pf.ID)
+			if !slices.Contains(shortIDs, pf.ShortID) {
+				shortIDs = append(shortIDs, pf.ShortID)
+			}
 		}
 	}
 	// Служебный клиент самопроверки — последним: он не профиль, но входит в clients сервера
@@ -70,7 +77,7 @@ func (m *Manager) Render(st store.State, logSection json.RawMessage) (Rendered, 
 		Target:      in.Reality.Target,
 		ServerNames: in.Reality.ServerNames,
 		PrivateKey:  in.Reality.PrivateKey,
-		ShortIDs:    in.Reality.ShortIDs,
+		ShortIDs:    shortIDs,
 		ClientIDs:   ids,
 		Options:     in.Params,
 	})

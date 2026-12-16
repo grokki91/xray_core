@@ -31,7 +31,8 @@
           ],
           "privateKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "shortIds": [
-            "0123456789abcdef"
+            "0123456789abcdef",
+            "00000000000000a1"
           ]
         },
         "xhttpSettings": {

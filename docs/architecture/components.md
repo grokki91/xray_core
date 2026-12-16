@@ -344,7 +344,7 @@ func Check(client, presetID string) error            // ErrIncompatible с пр�
   и `compat` друг друга не импортируют; ID пресета приходит в `Endpoint.Preset` от `app`, их
   константы — только проверка. Фаза 3, шаг 4.
 - `Share` берёт параметры ссылки из состояния (первое входящее: `server_names[0]`, `public_key`,
-  `short_ids[0]`, `params.path`, порт сервера) и строит `uri` на каждый заданный адрес. `client`
+  `short_id` профиля ([ADR-0054](../adr/0054-short-id-per-profile.md)), `params.path`, порт сервера) и строит `uri` на каждый заданный адрес. `client`
   задан — совместимость проверяется до построения: `ErrIncompatible` с причиной из таблицы без
   ссылок, `ErrUnknownClient` — ошибка ввода. `client` пуст — ссылки строятся, а клиенты, которым
   они не подойдут, возвращаются в `Unfit` (предупреждение, не ошибка). `address` вне адресов

@@ -329,9 +329,9 @@ func TestRemove(t *testing.T) {
 	if code != exitOK || f.removed != "phone" || !strings.Contains(stdout, "удалён") {
 		t.Fatalf("rm: код %d, удалён %q, stdout %q", code, f.removed, stdout)
 	}
-	// Удаление снимает только UUID: рукопожатие REALITY по ссылке проходит (shortId общий),
-	// поэтому вывод не обещает полного отзыва и называет смену ключей.
-	if strings.Contains(stdout, "больше не подключается") || !strings.Contains(stdout, "REALITY") || !strings.Contains(stdout, "ключ") {
+	// Удаление снимает UUID и shortId; у профилей до схемы 5 shortId общий (ADR-0054) —
+	// вывод не обещает полного отзыва, называет shortId, REALITY и смену ключей.
+	if strings.Contains(stdout, "больше не подключается") || !strings.Contains(stdout, "REALITY") || !strings.Contains(stdout, "ключ") || !strings.Contains(stdout, "shortId") {
 		t.Fatalf("rm: вывод обещает полный отзыв или молчит о REALITY: %q", stdout)
 	}
 	if code, _, _ := runWith(&fakeApp{err: fmt.Errorf("%w: профиля нет", app.ErrInput)}, "rm", "x"); code != exitUsage {

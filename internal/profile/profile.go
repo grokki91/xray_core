@@ -37,13 +37,23 @@ type Manager struct{}
 
 func New() *Manager { return &Manager{} }
 
-// Add возвращает состояние с новым включённым профилем. id — UUID v4 от security.
-func (m *Manager) Add(st store.State, name, id string, now time.Time) (store.State, store.Profile, error) {
+// Add возвращает состояние с новым включённым профилем. id — UUID v4, shortID — shortId REALITY
+// профиля (ADR-0054); оба от security.
+func (m *Manager) Add(st store.State, name, id, shortID string, now time.Time) (store.State, store.Profile, error) {
 	if !ValidName(name) {
 		return st, store.Profile{}, fmt.Errorf("%w: имя: [a-z0-9][a-z0-9_-]{0,31}", ErrInput)
 	}
 	if !idRe.MatchString(id) {
 		return st, store.Profile{}, fmt.Errorf("%w: идентификатор клиента", ErrInput)
+	}
+	if !store.ReShortID.MatchString(shortID) {
+		return st, store.Profile{}, fmt.Errorf("%w: shortId", ErrInput)
+	}
+	// Совпадение shortId — сбой источника случайности: удаление одного профиля не отозвало бы его.
+	for _, in := range st.Inbounds {
+		if slices.Contains(in.Reality.ShortIDs, shortID) {
+			return st, store.Profile{}, fmt.Errorf("%w: shortId повторяется", ErrInput)
+		}
 	}
 	for _, p := range st.Profiles {
 		if p.Name == name {
@@ -53,8 +63,11 @@ func (m *Manager) Add(st store.State, name, id string, now time.Time) (store.Sta
 		if p.ID == id {
 			return st, store.Profile{}, fmt.Errorf("%w: идентификатор клиента повторяется", ErrInput)
 		}
+		if p.ShortID == shortID {
+			return st, store.Profile{}, fmt.Errorf("%w: shortId повторяется", ErrInput)
+		}
 	}
-	p := store.Profile{Name: name, ID: id, Created: now.UTC().Truncate(time.Second), Enabled: true}
+	p := store.Profile{Name: name, ID: id, ShortID: shortID, Created: now.UTC().Truncate(time.Second), Enabled: true}
 	st.Profiles = append(slices.Clone(st.Profiles), p)
 	return st, p, nil
 }

@@ -61,13 +61,18 @@ func (a *App) ProfileAdd(ctx context.Context, name string, o ShareOptions) (Prof
 		return ProfileView{}, err
 	}
 	a.s.Redactor.Register("uuid", id)
+	shortID, err := a.s.Security.NewShortID()
+	if err != nil {
+		return ProfileView{}, err
+	}
+	a.s.Redactor.Register("short-id", shortID)
 	var view ProfileView
 	err = a.Apply(ctx, Change{Reason: "profile-add", Edit: func(st store.State) (store.State, error) {
 		n := name
 		if n == "" {
 			n = a.s.Profile.NextName(st)
 		}
-		st, p, err := a.s.Profile.Add(st, n, id, a.s.Now())
+		st, p, err := a.s.Profile.Add(st, n, id, shortID, a.s.Now())
 		if err != nil {
 			return st, profileErr(err)
 		}
@@ -102,7 +107,8 @@ func item(p store.Profile) contract.ProfileItem {
 	return contract.ProfileItem{Name: p.Name, Created: p.Created.Unix(), Enabled: p.Enabled}
 }
 
-// ProfileRemove удаляет профиль транзакцией: после фиксации клиент с его ключом не принимается.
+// ProfileRemove удаляет профиль транзакцией: после фиксации клиент с его ключом не принимается,
+// а его shortId, если его не делит другой профиль или служебный, не проходит REALITY (ADR-0054).
 func (a *App) ProfileRemove(ctx context.Context, name string) error {
 	if !profile.ValidName(name) {
 		return fmt.Errorf("%w: имя профиля: [a-z0-9][a-z0-9_-]{0,31}", ErrInput)
