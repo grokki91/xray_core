@@ -46,6 +46,7 @@ type App interface {
 	Backup(ctx context.Context) (contract.BackupItem, error)
 	BackupList(ctx context.Context) (contract.Backups, error)
 	Restore(ctx context.Context, id string) error
+	RotateKeys(ctx context.Context) error
 	Logs(ctx context.Context, o app.LogsOptions, w io.Writer) error
 	Diagnose(ctx context.Context, o app.DiagOptions) (contract.Envelope, error)
 }
@@ -103,6 +104,8 @@ func commands() []command {
 			json: true, flags: backupFlags, run: runBackup},
 		{name: "restore", usage: "xm restore <id> [--yes]", summary: "восстановить состояние из снимка",
 			flags: restoreFlags, minArgs: 1, maxArgs: 1, run: runRestore},
+		{name: "rotate-keys", usage: "xm rotate-keys [--yes]", summary: "сменить ключ REALITY и все shortId: ссылки станут новыми",
+			flags: rotateFlags, run: runRotateKeys},
 		{name: "diag", usage: "xm diag [--only <категория>] [--export <файл>] [--json]",
 			summary: "диагностика с самого сервера; проблемы — код 4", json: true, flags: diagFlags, run: runDiag},
 		{name: "logs", usage: "xm logs [-f] [--since <время>]", summary: "журнал Xray и xm без данных установки",

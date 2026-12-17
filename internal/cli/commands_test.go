@@ -37,6 +37,7 @@ type fakeApp struct {
 	// снимки
 	backups  contract.Backups
 	restored string
+	rotated  int
 	// журнал
 	logs app.LogsOptions
 	// диагностика
@@ -62,6 +63,7 @@ func (f *fakeApp) Backup(context.Context) (contract.BackupItem, error) {
 func (f *fakeApp) BackupList(context.Context) (contract.Backups, error) { return f.backups, f.err }
 
 func (f *fakeApp) Restore(_ context.Context, id string) error { f.restored = id; return f.err }
+func (f *fakeApp) RotateKeys(context.Context) error           { f.rotated++; return f.err }
 
 func (f *fakeApp) SelfApply(_ context.Context, previous string) (contract.Update, error) {
 	f.prevXM = previous
