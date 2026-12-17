@@ -34,9 +34,9 @@ const (
 )
 
 // ReleaseKey — открытый ключ Ed25519 выпусков xm (ADR-0055): base64 SubjectPublicKeyInfo, тело
-// PEM «PUBLIC KEY» без заголовков; тот же — в install.sh. Пусто — ключ не закреплён, любая
-// установка релиза — отказ (задача A13, часть 4).
-const ReleaseKey = ""
+// PEM «PUBLIC KEY» без заголовков; тот же — в install.sh (TestReleaseKeyMatchesInstaller).
+// Закрытый ключ — только у владельца, офлайн; смена ключа — новая сборка xm и install.sh.
+const ReleaseKey = "MCowBQYDK2VwAyEACv92al+TQPrvfb6yPtp1yyYBC3sKxvkVnF8dWREbEo0="
 
 // ErrSignature — подпись SHA256SUMS не проверена: нет файла, неверна или ключ не закреплён.
 var ErrSignature = errors.New("подпись выпуска xm не подтверждена")

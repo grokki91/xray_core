@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,13 +89,18 @@ func TestSelfStageRejectsSignature(t *testing.T) {
 	}
 }
 
-// Закреплённый в сборке ключ пуст до части 4 A13 — или разбирается как Ed25519.
-func TestReleaseKeyParses(t *testing.T) {
-	if ReleaseKey == "" {
-		t.Skip("ключ выпусков ещё не закреплён")
-	}
+// Закреплённый ключ — Ed25519, и install.sh несёт тот же: иначе один из путей установки
+// отвергнет подписанный релиз.
+func TestReleaseKeyMatchesInstaller(t *testing.T) {
 	if _, err := parseReleaseKey(ReleaseKey); err != nil {
 		t.Fatal(err)
+	}
+	sh, err := os.ReadFile("../../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sh), "\n  local release_key='"+ReleaseKey+"'\n") {
+		t.Fatal("ключ в install.sh не совпадает с update.ReleaseKey")
 	}
 }
 

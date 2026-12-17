@@ -12,7 +12,7 @@ xm_bootstrap() {
   local repo=grokki91/xray_core asset=xm-linux-amd64 target=/usr/local/bin/xm
   local version=${XM_VERSION:-} base work
   # Открытый ключ Ed25519 выпусков xm — base64 тела PEM «PUBLIC KEY»; тот же — update.ReleaseKey.
-  local release_key=''
+  local release_key='MCowBQYDK2VwAyEACv92al+TQPrvfb6yPtp1yyYBC3sKxvkVnF8dWREbEo0='
 
   [[ $(id -u) == 0 ]] || { echo "install.sh: нужен root (запустите через sudo)" >&2; return 3; }
   [[ $(uname -m) == x86_64 ]] || { echo "install.sh: поддерживается только linux/amd64, а здесь $(uname -m)" >&2; return 3; }

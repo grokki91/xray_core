@@ -45,7 +45,7 @@ chmod +x "$bin"/*
 openssl genpkey -algorithm ed25519 -out "$work/key" 2>/dev/null
 openssl genpkey -algorithm ed25519 -out "$work/other" 2>/dev/null
 pub=$(openssl pkey -in "$work/key" -pubout | sed '1d;$d' | tr -d '\n')
-sed "s|^  local release_key=''$|  local release_key='$pub'|" install.sh >"$work/install.sh"
+sed "s|^  local release_key='[^']*'$|  local release_key='$pub'|" install.sh >"$work/install.sh"
 grep -q "release_key='$pub'" "$work/install.sh" || { echo "ключ не подставлен в копию install.sh"; exit 1; }
 sign() { openssl pkeyutl -sign -inkey "${1:-$work/key}" -rawin -in "$rel/SHA256SUMS" -out "$rel/SHA256SUMS.sig"; }
 
@@ -100,7 +100,8 @@ rm "$rel/SHA256SUMS.sig"
 run
 if ((code != 0)) && ! installed && grep -q 'нет подписи' "$work/out"; then ok "нет подписи — отказ"; else no "нет подписи: код $code"; fi
 sign
-SCRIPT=./install.sh run
+sed "s|^  local release_key='[^']*'$|  local release_key=''|" install.sh >"$work/nokey.sh"
+SCRIPT=$work/nokey.sh run
 if ((code != 0)) && ! grep -q curl "$work/log" && grep -q 'не закреплён' "$work/out"; then ok "ключ не закреплён — отказ без загрузки"; else no "ключ не закреплён: код $code"; fi
 
 # ─── Фиксированная версия
