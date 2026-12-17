@@ -73,7 +73,7 @@ func run(ctx context.Context) int {
 		Redactor: registry{reg},
 		Host:     p,
 		Releases: update.NewGitHub(p, token),
-		Self:     update.NewSelf(p, token),
+		Self:     update.NewSelf(p, token, update.ReleaseKey),
 		Checks:   update.NewChecks(p),
 		XM:       xmVersion(),
 		Now:      p.Clock().Now,

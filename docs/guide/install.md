@@ -22,9 +22,12 @@
 
 ## 2. Установка
 
-Загрузчик `install.sh` проверяет root и архитектуру, скачивает `xm` и `SHA256SUMS` из одного
-выпуска, сверяет SHA-256, кладёт `xm` в `/usr/local/bin/xm` и запускает `xm install`
-([ADR-0013](../adr/0013-distribution-and-bootstrap.md)). Не совпала сумма — установка отменена.
+Загрузчик `install.sh` проверяет root, архитектуру и наличие `openssl`, скачивает `xm`,
+`SHA256SUMS` и его подпись `SHA256SUMS.sig` из одного выпуска, проверяет подпись ключом выпусков,
+закреплённым в самом `install.sh`, сверяет SHA-256, кладёт `xm` в `/usr/local/bin/xm` и
+запускает `xm install` ([ADR-0013](../adr/0013-distribution-and-bootstrap.md),
+[ADR-0055](../adr/0055-signed-releases-and-pinned-xray.md)). Нет подписи, она неверна или не
+совпала сумма — установка отменена; нет `openssl` — `apt install openssl`.
 
 **В одну строку** — последний выпуск:
 

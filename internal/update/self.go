@@ -3,7 +3,10 @@ package update
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +23,7 @@ const (
 	selfDownloadURL = "https://" + hostGitHub + "/grokki91/xray_core/releases/download/"
 	selfAsset       = "xm-linux-amd64"
 	selfSums        = "SHA256SUMS"
+	selfSig         = "SHA256SUMS.sig"
 	maxSums         = 64 << 10
 
 	// BinPath — действующий xm; PrevPath — прежний после `xm update --self`
@@ -28,6 +32,31 @@ const (
 	PrevPath = "/usr/local/bin/xm.previous"
 	libDir   = "/usr/local/lib/xm"
 )
+
+// ReleaseKey — открытый ключ Ed25519 выпусков xm (ADR-0055): base64 SubjectPublicKeyInfo, тело
+// PEM «PUBLIC KEY» без заголовков; тот же — в install.sh. Пусто — ключ не закреплён, любая
+// установка релиза — отказ (задача A13, часть 4).
+const ReleaseKey = ""
+
+// ErrSignature — подпись SHA256SUMS не проверена: нет файла, неверна или ключ не закреплён.
+var ErrSignature = errors.New("подпись выпуска xm не подтверждена")
+
+// parseReleaseKey разбирает ReleaseKey; пусто или не Ed25519 — ErrSignature.
+func parseReleaseKey(b64 string) (ed25519.PublicKey, error) {
+	if b64 == "" {
+		return nil, fmt.Errorf("%w: ключ выпусков не закреплён в этой сборке", ErrSignature)
+	}
+	der, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: ключ выпусков не base64", ErrSignature)
+	}
+	k, err := x509.ParsePKIXPublicKey(der)
+	pub, ok := k.(ed25519.PublicKey)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("%w: ключ выпусков не Ed25519", ErrSignature)
+	}
+	return pub, nil
+}
 
 // ErrNoPreviousXM — прежнего бинарника xm нет: возвращать нечего.
 var ErrNoPreviousXM = errors.New("прежнего бинарника xm нет")
@@ -50,26 +79,42 @@ func NewerSelf(target, cur string) bool {
 type Self struct {
 	p     platform.Platform
 	token string
+	key   string
 }
 
-// NewSelf — источник релизов xm; token — как у NewGitHub (ADR-0031).
-func NewSelf(p platform.Platform, token string) *Self { return &Self{p: p, token: token} }
+// NewSelf — источник релизов xm; token — как у NewGitHub (ADR-0031); key — ReleaseKey, тесты
+// передают свой.
+func NewSelf(p platform.Platform, token, key string) *Self {
+	return &Self{p: p, token: token, key: key}
+}
 
 // Latest возвращает последний стабильный релиз xm.
 func (s *Self) Latest(ctx context.Context) (Release, error) {
 	return fetchRelease(ctx, s.p, s.token, selfLatestURL, "последний релиз xm")
 }
 
-// Stage скачивает бинарник релиза и SHA256SUMS того же релиза, сверяет SHA-256 и кладёт файл в
-// platform.XMNextPath (0755, root). Несовпадение — ErrIntegrity, файл не пишется.
+// Stage скачивает SHA256SUMS и его подпись, проверяет подпись закреплённым ключом (ADR-0055),
+// скачивает бинарник, сверяет SHA-256 и кладёт файл в platform.XMNextPath (0755, root). Подпись
+// не подтверждена — ErrSignature, сумма не совпала — ErrIntegrity; файл не пишется.
 func (s *Self) Stage(ctx context.Context, r Release) error {
 	if !validTag(r.Tag) {
 		return fmt.Errorf("релиз xm: тег %q не вида vX.Y.Z", r.Tag)
+	}
+	key, err := parseReleaseKey(s.key)
+	if err != nil {
+		return err
 	}
 	base := selfDownloadURL + r.Tag + "/"
 	sums, err := s.p.Net().Get(ctx, platform.Request{URL: base + selfSums, Hosts: downloadHosts, Max: maxSums})
 	if err != nil {
 		return fmt.Errorf("xm %s %s: %w", r.Tag, selfSums, err)
+	}
+	sig, err := s.p.Net().Get(ctx, platform.Request{URL: base + selfSig, Hosts: downloadHosts, Max: ed25519.SignatureSize})
+	if err != nil {
+		return fmt.Errorf("xm %s %s: %w: %w", r.Tag, selfSig, ErrSignature, err)
+	}
+	if !ed25519.Verify(key, sums, sig) {
+		return fmt.Errorf("xm %s: %s не подписан ключом выпусков: %w", r.Tag, selfSums, ErrSignature)
 	}
 	want, err := sumFor(sums, selfAsset)
 	if err != nil {

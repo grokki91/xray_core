@@ -1,7 +1,10 @@
 package update
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -14,8 +17,18 @@ import (
 
 var selfBin = []byte("\x7fELF фиктивный xm")
 
-func selfEnv(t *testing.T, sums string) (*platform.Fake, *Self) {
+// selfEnv — релиз v0.2.0 с SHA256SUMS, подписанным ключом, созданным в тесте; sign меняет
+// подпись перед выкладкой, nil — подписи в релизе нет.
+func selfEnv(t *testing.T, sums string, sign ...func([]byte) []byte) (*platform.Fake, *Self) {
 	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	if err := os.MkdirAll(root+"/usr/local/lib", 0o755); err != nil {
 		t.Fatal(err)
@@ -24,7 +37,65 @@ func selfEnv(t *testing.T, sums string) (*platform.Fake, *Self) {
 	base := selfDownloadURL + "v0.2.0/"
 	f.Serve(base+selfSums, []byte(sums))
 	f.Serve(base+selfAsset, selfBin)
-	return f, NewSelf(f, "")
+	sig := ed25519.Sign(priv, []byte(sums))
+	for _, s := range sign {
+		sig = s(sig)
+	}
+	if sig != nil {
+		f.Serve(base+selfSig, sig)
+	}
+	return f, NewSelf(f, "", base64.StdEncoding.EncodeToString(der))
+}
+
+// Подпись не подтверждена — ErrSignature до сверки сумм, файл не выложен (ADR-0055).
+func TestSelfStageRejectsSignature(t *testing.T) {
+	other, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDER, err := x509.MarshalPKIXPublicKey(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums := selfSum() + "  xm-linux-amd64\n"
+	for name, c := range map[string]struct {
+		sign func([]byte) []byte
+		key  func(string) string
+	}{
+		"нет подписи":       {sign: func([]byte) []byte { return nil }},
+		"испорчена":         {sign: func(b []byte) []byte { b[0] ^= 1; return b }},
+		"короткая":          {sign: func(b []byte) []byte { return b[:63] }},
+		"ключ не закреплён": {key: func(string) string { return "" }},
+		"чужой ключ":        {key: func(string) string { return base64.StdEncoding.EncodeToString(otherDER) }},
+		"не base64":         {key: func(string) string { return "%%%" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var opts []func([]byte) []byte
+			if c.sign != nil {
+				opts = append(opts, c.sign)
+			}
+			f, s := selfEnv(t, sums, opts...)
+			if c.key != nil {
+				s.key = c.key(s.key)
+			}
+			if err := s.Stage(ctx(t), Release{Tag: "v0.2.0"}); !errors.Is(err, ErrSignature) {
+				t.Fatalf("ошибка %v", err)
+			}
+			if _, err := os.Stat(f.Path(platform.XMNextPath)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("файл выложен: %v", err)
+			}
+		})
+	}
+}
+
+// Закреплённый в сборке ключ пуст до части 4 A13 — или разбирается как Ed25519.
+func TestReleaseKeyParses(t *testing.T) {
+	if ReleaseKey == "" {
+		t.Skip("ключ выпусков ещё не закреплён")
+	}
+	if _, err := parseReleaseKey(ReleaseKey); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func selfSum() string {

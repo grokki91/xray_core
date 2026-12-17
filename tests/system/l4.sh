@@ -51,7 +51,9 @@ echo "env  ОС: $(sed -n 's/^PRETTY_NAME=//p' /usr/lib/os-release), памят�
 
 # 1. Установка настоящим install.sh. Выпуска с этой сборкой нет, поэтому сеть загрузчика
 # подменена: curl из каталога-заглушки в начале PATH отдаёт файлы релиза из локального каталога,
-# остальной install.sh — без изменений (скачать, сверить SHA-256, положить, запустить xm install).
+# остальной install.sh — без изменений (скачать, проверить подпись, сверить SHA-256, положить,
+# запустить xm install). Ключ выпусков — созданный здесь, подставлен в копию install.sh вместо
+# закреплённого; SHA256SUMS обоих каталогов подписан им.
 # xm качает Xray сам (Go, не curl), подмена его не касается.
 rel=$(mktemp -d)
 mkdir "$rel/bin" "$rel/good" "$rel/bad"
@@ -69,8 +71,15 @@ cp "$src" "$rel/good/xm-linux-amd64"
 (cd "$rel/good" && sha256sum xm-linux-amd64 >SHA256SUMS)
 # Испорченный бинарник: сумма — от настоящего, в файле лишний байт.
 cp "$rel/good/xm-linux-amd64" "$rel/good/SHA256SUMS" "$rel/bad/" && printf x >>"$rel/bad/xm-linux-amd64"
+openssl genpkey -algorithm ed25519 -out "$rel/key" 2>/dev/null
+for d in good bad; do
+	openssl pkeyutl -sign -inkey "$rel/key" -rawin -in "$rel/$d/SHA256SUMS" -out "$rel/$d/SHA256SUMS.sig"
+done
+pub=$(openssl pkey -in "$rel/key" -pubout | sed '1d;$d' | tr -d '\n')
+sed "s|^  local release_key=''$|  local release_key='$pub'|" "$root/install.sh" >"$rel/install.sh"
+check "install.sh: тестовый ключ выпусков подставлен" grep -q "release_key='$pub'" "$rel/install.sh"
 loader() { # loader КАТАЛОГ_РЕЛИЗА ВЫВОД — install.sh с аргументами установки
-	PATH="$rel/bin:$PATH" L4_RELEASE=$1 XM_VERSION=v0.0.0 bash "$root/install.sh" --address "$addr" --port "$port" >"$2" 2>&1
+	PATH="$rel/bin:$PATH" L4_RELEASE=$1 XM_VERSION=v0.0.0 bash "$rel/install.sh" --address "$addr" --port "$port" >"$2" 2>&1
 }
 loader "$rel/bad" "$out/loader-bad"
 rc=$?

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Тесты загрузчика install.sh без сети и без root. Запуск: bash tests/test-install.sh
 # Подменяются только внешние команды через PATH: curl отдаёт файлы из локального каталога релиза,
-# id и uname сообщают root и x86_64, install записывает вызов в журнал. В install.sh нет отдельного
+# id и uname сообщают root и x86_64, install записывает вызов в журнал. Ключ выпусков создаётся в
+# тесте и подставляется в копию install.sh вместо закреплённого. В install.sh нет отдельного
 # тестового пути: он вызывает те же команды, что на сервере.
 set -u
 cd "${BASH_SOURCE[0]%/*}/.." || exit 1
@@ -40,14 +41,24 @@ printf '#!/usr/bin/env bash\necho "${FAKE_UID:-0}"\n' >"$bin/id"
 printf '#!/usr/bin/env bash\necho "${FAKE_ARCH:-x86_64}"\n' >"$bin/uname"
 chmod +x "$bin"/*
 
+# Ключ выпусков теста и копия install.sh с ним; sign — подписать текущий SHA256SUMS.
+openssl genpkey -algorithm ed25519 -out "$work/key" 2>/dev/null
+openssl genpkey -algorithm ed25519 -out "$work/other" 2>/dev/null
+pub=$(openssl pkey -in "$work/key" -pubout | sed '1d;$d' | tr -d '\n')
+sed "s|^  local release_key=''$|  local release_key='$pub'|" install.sh >"$work/install.sh"
+grep -q "release_key='$pub'" "$work/install.sh" || { echo "ключ не подставлен в копию install.sh"; exit 1; }
+sign() { openssl pkeyutl -sign -inkey "${1:-$work/key}" -rawin -in "$rel/SHA256SUMS" -out "$rel/SHA256SUMS.sig"; }
+
 printf 'фиктивный бинарник xm\n' >"$rel/xm-linux-amd64"
 (cd "$rel" && sha256sum xm-linux-amd64 >SHA256SUMS)
 good=$(cat "$rel/SHA256SUMS")
+sign
 
 # run ИМЯ — запускает install.sh; код — в $code, журнал — в $work/log
 run() {
   : >"$work/log"
-  env PATH="$bin:$PATH" FAKE_LOG="$work/log" FAKE_RELEASE="$rel" "$@" bash ./install.sh --sni example.com >"$work/out" 2>&1
+  local script=${SCRIPT:-$work/install.sh}
+  env PATH="$bin:$PATH" FAKE_LOG="$work/log" FAKE_RELEASE="$rel" "$@" bash "$script" --sni example.com >"$work/out" 2>&1
   code=$?
 }
 installed() { grep -q '^install -m 0755 .*/xm-linux-amd64 /usr/local/bin/xm$' "$work/log"; }
@@ -71,9 +82,26 @@ printf 'фиктивный бинарник xm\n' >"$rel/xm-linux-amd64"
 
 # ─── Нет суммы для бинарника
 printf '%s  другой-файл\n' "${good%% *}" >"$rel/SHA256SUMS"
+sign
 run
 if ((code != 0)) && ! installed; then ok "нет суммы — отказ"; else no "нет суммы: код $code"; fi
 printf '%s\n' "$good" >"$rel/SHA256SUMS"
+sign
+
+# ─── Подпись SHA256SUMS (ADR-0055): отказ до установки
+printf '%s\n%s  xm-linux-amd64\n' "$good" "${good%% *}" >"$rel/SHA256SUMS"
+run
+if ((code != 0)) && ! installed && grep -q 'не подтверждена' "$work/out"; then ok "SHA256SUMS изменён после подписи — отказ"; else no "изменённый SHA256SUMS: код $code"; fi
+printf '%s\n' "$good" >"$rel/SHA256SUMS"
+sign "$work/other"
+run
+if ((code != 0)) && ! installed && grep -q 'не подтверждена' "$work/out"; then ok "чужая подпись — отказ"; else no "чужая подпись: код $code"; fi
+rm "$rel/SHA256SUMS.sig"
+run
+if ((code != 0)) && ! installed && grep -q 'нет подписи' "$work/out"; then ok "нет подписи — отказ"; else no "нет подписи: код $code"; fi
+sign
+SCRIPT=./install.sh run
+if ((code != 0)) && ! grep -q curl "$work/log" && grep -q 'не закреплён' "$work/out"; then ok "ключ не закреплён — отказ без загрузки"; else no "ключ не закреплён: код $code"; fi
 
 # ─── Фиксированная версия
 run XM_VERSION=v0.0.1
@@ -89,10 +117,16 @@ if ((code == 3)) && ! grep -q curl "$work/log"; then ok "не x86_64 — отк�
 mv "$bin/curl" "$work/curl.off"
 nocurl=$work/nocurl
 mkdir -p "$nocurl"
-for t in bash env sha256sum awk mktemp rm; do ln -s "$(command -v "$t")" "$nocurl/$t"; done
+for t in bash env sha256sum awk mktemp rm openssl; do ln -s "$(command -v "$t")" "$nocurl/$t"; done
 : >"$work/log"
-env PATH="$bin:$nocurl" FAKE_LOG="$work/log" bash ./install.sh >"$work/out" 2>&1
+env PATH="$bin:$nocurl" FAKE_LOG="$work/log" bash "$work/install.sh" >"$work/out" 2>&1
 code=$?
 if ((code == 3)) && grep -q 'нет curl' "$work/out"; then ok "нет curl — отказ с названием пакета"; else no "нет curl: код $code"; fi
+mv "$work/curl.off" "$bin/curl"
+rm "$nocurl/openssl"
+: >"$work/log"
+env PATH="$bin:$nocurl" FAKE_LOG="$work/log" FAKE_RELEASE="$rel" bash "$work/install.sh" >"$work/out" 2>&1
+code=$?
+if ((code == 3)) && grep -q 'нет openssl' "$work/out" && ! grep -q curl "$work/log"; then ok "нет openssl — отказ с названием пакета"; else no "нет openssl: код $code"; fi
 
 ((fails == 0)) || exit 1

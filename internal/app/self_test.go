@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -131,7 +132,9 @@ func selfRelease(t *testing.T, s *sys, tag string, bin []byte, probe string) *[]
 	sum := sha256.Sum256(bin)
 	s.f.Serve("https://api.github.com/repos/grokki91/xray_core/releases/latest", fmt.Appendf(nil, `{"tag_name":%q,"assets":[]}`, tag))
 	base := "https://github.com/grokki91/xray_core/releases/download/" + tag + "/"
-	s.f.Serve(base+"SHA256SUMS", fmt.Appendf(nil, "%s  xm-linux-amd64\n", hex.EncodeToString(sum[:])))
+	sums := fmt.Appendf(nil, "%s  xm-linux-amd64\n", hex.EncodeToString(sum[:]))
+	s.f.Serve(base+"SHA256SUMS", sums)
+	s.f.Serve(base+"SHA256SUMS.sig", ed25519.Sign(releasePriv, sums))
 	s.f.Serve(base+"xm-linux-amd64", bin)
 	var calls []platform.Command
 	s.f.Handle(platform.XMNext, func(c platform.Command) (platform.Result, error) {
