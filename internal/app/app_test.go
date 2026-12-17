@@ -3,7 +3,10 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -235,7 +238,7 @@ func build(t *testing.T, installed bool) *sys {
 		Store: store.New(p.FS()), Backup: backup.New(p), Config: config.New(p), Core: core.New(p),
 		Server: server.New(p, cfgPath), Logging: logging.New(p, reg, slog.LevelInfo), Profile: profile.New(),
 		Network:  network.New(p),
-		Security: security.New(p), Releases: s.rel, Self: update.NewSelf(p, ""), Checks: update.NewChecks(p), Redactor: regAdapter{reg},
+		Security: security.New(p), Releases: s.rel, Self: update.NewSelf(p, "", releasePub()), Checks: update.NewChecks(p), Redactor: regAdapter{reg},
 		XM: "0.1.0", Now: f.Clock().Now, ControlTimeout: 150 * time.Millisecond, Host: p,
 	})
 	return s
@@ -270,6 +273,17 @@ func stateOf(profiles ...string) store.State {
 		st.Profiles = append(st.Profiles, store.Profile{Name: n, ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), ShortID: fmt.Sprintf("%016x", i+1), Enabled: true})
 	}
 	return st
+}
+
+// releasePriv — ключ выпусков xm только для тестов: подписывает SHA256SUMS поддельных релизов.
+var releasePriv = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+
+func releasePub() string {
+	der, err := x509.MarshalPKIXPublicKey(releasePriv.Public())
+	if err != nil {
+		panic(err)
+	}
+	return base64.StdEncoding.EncodeToString(der)
 }
 
 var unit1 = &server.UnitSpec{Hardening: []server.UnitOption{{Key: "NoNewPrivileges", Value: "true"}}}

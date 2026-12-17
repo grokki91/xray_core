@@ -611,8 +611,10 @@ NewChecks(p).Save(Check) / Load() (Check, bool, error)        // итог пос
   действующей конфигурации → транзакция `Change{Core}` → `core.Prune(новая, прежняя)`) — `app.Update`; `--rollback` — та же
   транзакция на `core.previous` без сети и без `Prune`; удалённый каталог версии — `core.ErrNotStaged`.
 - Проверка целостности, диапазон проверенных версий, откат — [updates.md](../operations/updates.md).
-- `NewSelf(p, token)` — релизы самого `xm` ([ADR-0045](../adr/0045-self-update-via-staged-binary.md)):
-  `Latest`; `Stage` — `xm-linux-amd64` и `SHA256SUMS` того же релиза, сверка SHA-256, файл в
+- `NewSelf(p, token, key)` — релизы самого `xm` ([ADR-0045](../adr/0045-self-update-via-staged-binary.md)),
+  `key` — `ReleaseKey`, открытый ключ выпусков ([ADR-0055](../adr/0055-signed-releases-and-pinned-xray.md)):
+  `Latest`; `Stage` — `SHA256SUMS` и `SHA256SUMS.sig` того же релиза, проверка подписи
+  (`ErrSignature`: нет подписи, неверна, ключ не закреплён), `xm-linux-amd64`, сверка SHA-256, файл в
   `platform.XMNextPath`; `Probe`, `Apply` — `xm-next version` и `xm-next self-apply` программой
   закрытого списка; `Install`, `Restore`, `Discard` — замена и возврат `/usr/local/bin/xm`.
   Сценарий — `app.Update` с `Self` (старый `xm`) и `app.SelfApply` (новый): транзакция

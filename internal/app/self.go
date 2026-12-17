@@ -14,7 +14,7 @@ import (
 )
 
 // selfUnchecked — чего контроль после `xm update --self` не доказывает.
-const selfUnchecked = "подлинность релиза xm держится на HTTPS до GitHub и SHA256SUMS того же релиза, как у install.sh"
+const selfUnchecked = "подпись проверена ключом выпусков, закреплённым в этой сборке xm; что бинарник собран из кода тега, доказывает только gh attestation verify"
 
 // Self — релизы и бинарник самого xm (ADR-0045); настоящий — update.Self.
 type Self interface {

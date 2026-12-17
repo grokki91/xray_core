@@ -739,8 +739,9 @@ MVP — минимальная версия, которую можно уста�
      список Xray вместо `.dgst`; ключ — от владельца позже.
   2. ✅ ~~Закреплённые суммы Xray~~: список версий с SHA-256, диапазон и `--to` — из него;
      `TestPinnedList`, `TestChoose`, `TestFetchRejects`, `TestUpdateToOutsideRange`.
-  3. Подпись: `xm update --self` и `install.sh` проверяют `SHA256SUMS.sig`; `release.yml` —
-     черновик; порядок выпуска в скиле `release`.
+  3. ✅ ~~Подпись~~: `xm update --self` и `install.sh` проверяют `SHA256SUMS.sig`; `release.yml` —
+     черновик; порядок выпуска в скиле `release`; `TestSelfStageRejectsSignature`,
+     `tests/test-install.sh`, L4 с ключом теста.
   4. Открытый ключ владельца в коде и `install.sh`; до неё выпуск не делается.
 
 **A14. Откат при `SIGTERM` и `SIGHUP`.**

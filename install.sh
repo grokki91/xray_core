@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Загрузчик xm (ADR-0013): проверить root, архитектуру и curl; скачать бинарник и SHA256SUMS из
-# релиза; сверить SHA-256; положить в /usr/local/bin/xm; запустить «xm install» с аргументами.
+# Загрузчик xm (ADR-0013, ADR-0055): проверить root, архитектуру, curl и openssl; скачать из
+# релиза SHA256SUMS, его подпись и бинарник; проверить подпись закреплённым ключом выпусков,
+# сверить SHA-256; положить в /usr/local/bin/xm; запустить «xm install» с аргументами.
 # Вся остальная логика — в xm install. Тело — в функции, вызов последней строкой: оборванная
 # загрузка скрипта ничего не исполняет.
 #   curl -fsSL https://github.com/grokki91/xray_core/releases/latest/download/install.sh | sudo bash -s -- [аргументы xm install]
@@ -10,11 +11,15 @@ set -euo pipefail
 xm_bootstrap() {
   local repo=grokki91/xray_core asset=xm-linux-amd64 target=/usr/local/bin/xm
   local version=${XM_VERSION:-} base work
+  # Открытый ключ Ed25519 выпусков xm — base64 тела PEM «PUBLIC KEY»; тот же — update.ReleaseKey.
+  local release_key=''
 
   [[ $(id -u) == 0 ]] || { echo "install.sh: нужен root (запустите через sudo)" >&2; return 3; }
   [[ $(uname -m) == x86_64 ]] || { echo "install.sh: поддерживается только linux/amd64, а здесь $(uname -m)" >&2; return 3; }
   command -v curl >/dev/null || { echo "install.sh: нет curl — установите пакет curl" >&2; return 3; }
   command -v sha256sum >/dev/null || { echo "install.sh: нет sha256sum — установите пакет coreutils" >&2; return 3; }
+  command -v openssl >/dev/null || { echo "install.sh: нет openssl — установите пакет openssl" >&2; return 3; }
+  [[ -n $release_key ]] || { echo "install.sh: ключ выпусков не закреплён — установка невозможна" >&2; return 1; }
 
   if [[ -z $version ]]; then
     # Тег последнего релиза — из перенаправления releases/latest: оба файла берутся из одного релиза.
@@ -33,6 +38,15 @@ xm_bootstrap() {
 
   curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$asset" "$base/$asset"
   curl -fsSL --proto '=https' --tlsv1.2 -o "$work/SHA256SUMS" "$base/SHA256SUMS"
+  curl -fsSL --proto '=https' --tlsv1.2 -o "$work/SHA256SUMS.sig" "$base/SHA256SUMS.sig" ||
+    { echo "install.sh: в релизе $version нет подписи SHA256SUMS.sig — установка отменена" >&2; return 1; }
+
+  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$release_key" >"$work/key.pem"
+  if ! openssl pkeyutl -verify -pubin -inkey "$work/key.pem" -rawin -in "$work/SHA256SUMS" \
+    -sigfile "$work/SHA256SUMS.sig" >/dev/null 2>&1; then
+    echo "install.sh: подпись SHA256SUMS не подтверждена ключом выпусков — установка отменена" >&2
+    return 1
+  fi
 
   local want got
   want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$work/SHA256SUMS")
