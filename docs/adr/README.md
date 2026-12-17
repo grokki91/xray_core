@@ -70,3 +70,4 @@
 | [0052](0052-kernel-and-os-updates-in-diag.md) | Ядро и автообновления ОС — наблюдения `xm diag` | Принято |
 | [0053](0053-own-server-addresses-and-cgnat-blocked.md) | Собственные адреса сервера и CGNAT в запрете назначений | Принято |
 | [0054](0054-short-id-per-profile.md) | `shortId` на профиль | Принято |
+| [0055](0055-signed-releases-and-pinned-xray.md) | Подпись выпусков `xm` и закреплённые суммы Xray | Принято |
