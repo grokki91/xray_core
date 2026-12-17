@@ -709,6 +709,7 @@ type App interface {
     BackupCreate(ctx context.Context) (Snapshot, error)
     BackupList(ctx context.Context) ([]Snapshot, error)
     Restore(ctx context.Context, id string) error
+    RotateKeys(ctx context.Context) error
 }
 ```
 
@@ -740,7 +741,10 @@ type App interface {
   ([ADR-0005](../adr/0005-transactions-and-rollback.md)): чтение и запись не разделены. `State` —
   для установки (`Create`), `Edit` — для изменения существующей; заданы оба — ошибка. Сценарии
   профилей фазы 3: `ProfileAdd`, `ProfileRemove` — транзакции через `Edit`; `ProfileList`,
-  `ProfileShow` — чтение. `ProfileView` — схема `profile` (`contract.Profile`) и QR для терминала
+  `ProfileShow` — чтение. `RotateKeys` (A11) — транзакция через `Edit`: новый ключ REALITY
+  (`security.NewRealityKeys`), новые служебный `shortId` и `shortId` каждого профиля
+  (`security.NewShortID`, все разные, повтор — отказ); новые значения регистрируются в редакторе;
+  профили, их идентификаторы и цель не меняются. `ProfileView` — схема `profile` (`contract.Profile`) и QR для терминала
   (в машинный документ не входит); `ProfileList` — схема `profiles`, без секретов. Все требуют
   root и установку; ошибки `profile` сводятся к `ErrInput` (код 2), кроме `ErrIncompatible`
   (код 1: аргументы верны, клиенту сервер не подходит). `ProfileAdd` строит ссылки внутри
