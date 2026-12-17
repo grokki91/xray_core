@@ -104,11 +104,16 @@ func (a *App) Update(ctx context.Context, o UpdateOptions) (contract.Update, err
 	}
 
 	var target update.Release
+	// Версия вне списка закреплённых не ставится (ADR-0055): отказ до сети.
+	if to != "" && !update.Pinned(to) {
+		return contract.Update{}, fmt.Errorf("%w: --to %s: версии нет в списке проверенных этой версии xm (%s…%s); новая версия Xray — с выпуском xm",
+			ErrInput, to, rg.Min, rg.Max)
+	}
 	if to != "" {
 		target, err = a.s.Releases.Tag(ctx, to)
 	} else {
 		var latest update.Release
-		target, latest, err = update.Choose(ctx, a.s.Releases, rg)
+		target, latest, err = update.Choose(ctx, a.s.Releases)
 		res.Latest = latest.Version()
 	}
 	if err != nil {

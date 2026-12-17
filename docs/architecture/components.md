@@ -620,7 +620,8 @@ NewChecks(p).Save(Check) / Load() (Check, bool, error)        // итог пос
 - `NewGitHub(p, token)`: `token` — значение `XM_GITHUB_TOKEN`, его читает `cmd/xm` и
   регистрирует в редакторе (вид `token`), если `ValidToken`; `Latest` проверяет формат до сети и шлёт токен только в
   API, `Fetch` — без него ([ADR-0031](../adr/0031-github-api-token.md)).
-- `Fetch` скачивает `.dgst` каждый раз; архив берёт из кэша ([data-model.md](data-model.md) §1),
+- `Fetch` ставит только версию из списка `pinned` с закреплённой SHA-256 (`ErrNotPinned`,
+  [ADR-0055](../adr/0055-signed-releases-and-pinned-xray.md)); архив берёт из кэша ([data-model.md](data-model.md) §1),
   если он читается и проходит ту же сверку, иначе скачивает и кладёт в кэш; каталоги кэша
   создаёт сам: загрузка идёт до базовой защиты ([overview.md](overview.md) §6). Предел архива —
   `platform.MaxFileSize`: кэш читается через `FS.ReadFile`. Архитектура — только `amd64`.

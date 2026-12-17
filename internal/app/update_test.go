@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,12 +179,18 @@ func TestUpdatePicksRangeMaxWhenLatestNewer(t *testing.T) {
 	}
 }
 
-// --to вне диапазона ставится с пометкой in_range=false; итог проверки не перезаписывается.
+// --to вне списка закреплённых — отказ до сети, ничего не изменено (ADR-0055); прежде ставилась
+// с пометкой in_range=false.
 func TestUpdateToOutsideRange(t *testing.T) {
 	s := installedOn(t)
-	res, err := s.app.Update(ctx(t), UpdateOptions{Check: true, To: "v99.0.0"})
-	if err != nil || res.Target != "99.0.0" || res.InRange || s.rel.latestCalls != 0 {
-		t.Fatalf("%+v %v", res, err)
+	before := s.snap(t)
+	for _, to := range []string{"v99.0.0", "26.11.1"} {
+		if _, err := s.app.Update(ctx(t), UpdateOptions{To: to}); !errors.Is(err, ErrInput) || !strings.Contains(err.Error(), "26.11.9") {
+			t.Fatalf("--to %s: %v", to, err)
+		}
+	}
+	if len(s.rel.tags)+s.rel.latestCalls != 0 || !before.equal(s.snap(t)) {
+		t.Fatal("версия вне списка дошла до сети или изменила систему")
 	}
 	if _, ok, _ := s.app.s.Checks.Load(); ok {
 		t.Fatal("--to записал итог проверки")

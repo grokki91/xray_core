@@ -12,13 +12,36 @@ import (
 	"github.com/grokki91/xray_core/internal/platform"
 )
 
-// Range — проверенный диапазон версий Xray: границы включительно, N.N.N. Версии между границами
-// считаются проверенными (docs/operations/updates.md §2, ADR-0043).
+// Range — проверенный диапазон версий Xray: границы включительно, N.N.N (ADR-0043). Границы —
+// младшая и старшая версии списка закреплённых (ADR-0055).
 type Range struct{ Min, Max string }
 
-// Verified — проверенный диапазон этой версии xm: версии, на которых прошли L3 и сверена
-// таблица совместимости клиентов (docs/compatibility.md). Расширяется выпуском xm.
-func Verified() Range { return Range{Min: "26.10.31", Max: "26.11.9"} }
+// pinned — проверенные версии Xray этой версии xm и SHA-256 `Xray-linux-64.zip` (ADR-0055): на
+// них прошли L3 и сверена таблица совместимости клиентов. Сумма при записи сверена с `.dgst`
+// релиза и с загрузкой (docs/compatibility.md). Расширяется выпуском xm.
+func pinned() map[string]string {
+	return map[string]string{
+		"26.10.31": "e4bd9119f50ae7c41658b1abd0679ae06f98bd864a2907ff33f2f2cf7081b214",
+		"26.11.9":  "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82",
+	}
+}
+
+// Pinned сообщает, входит ли версия в список закреплённых.
+func Pinned(v string) bool { _, ok := pinned()[v]; return ok }
+
+// Verified — проверенный диапазон этой версии xm: границы списка закреплённых.
+func Verified() Range {
+	var r Range
+	for v := range pinned() {
+		if r.Min == "" || Compare(v, r.Min) < 0 {
+			r.Min = v
+		}
+		if r.Max == "" || Compare(v, r.Max) > 0 {
+			r.Max = v
+		}
+	}
+	return r
+}
 
 // SecurityFloor — граница безопасности: ниже неё upstream отозвал версии как небезопасные
 // (v26.10.31 — экстренный выпуск, MPTCP у слушателей выключен). На версию ниже xm не
@@ -56,20 +79,26 @@ type Lookup interface {
 // ErrBelowRange — последний стабильный релиз старше проверенного диапазона: ставить нечего.
 var ErrBelowRange = errors.New("последний стабильный релиз старше проверенного диапазона")
 
-// Choose — последний стабильный релиз внутри диапазона и последний стабильный вообще: latest
-// новее верхней границы — берётся релиз верхней границы по тегу (ADR-0043).
-func Choose(ctx context.Context, src Lookup, rg Range) (target, latest Release, err error) {
+// Choose — старшая закреплённая версия не новее последнего стабильного релиза и сам последний
+// стабильный (ADR-0043, ADR-0055): latest закреплён — он; иначе — релиз той версии по тегу.
+func Choose(ctx context.Context, src Lookup) (target, latest Release, err error) {
 	latest, err = src.Latest(ctx)
 	if err != nil {
 		return Release{}, Release{}, err
 	}
-	switch v := latest.Version(); {
-	case Compare(v, rg.Min) < 0:
-		return Release{}, latest, fmt.Errorf("%w: %s < %s", ErrBelowRange, v, rg.Min)
-	case Compare(v, rg.Max) <= 0:
+	best := ""
+	for v := range pinned() {
+		if Compare(v, latest.Version()) <= 0 && (best == "" || Compare(v, best) > 0) {
+			best = v
+		}
+	}
+	switch {
+	case best == "":
+		return Release{}, latest, fmt.Errorf("%w: %s < %s", ErrBelowRange, latest.Version(), Verified().Min)
+	case best == latest.Version():
 		return latest, latest, nil
 	}
-	target, err = src.Tag(ctx, rg.Max)
+	target, err = src.Tag(ctx, best)
 	return target, latest, err
 }
 
