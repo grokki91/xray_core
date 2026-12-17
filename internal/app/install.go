@@ -226,7 +226,7 @@ func (a *App) Install(ctx context.Context, o InstallOptions) (InstallResult, err
 	sni := target.Host
 
 	// Та же версия, что выбрал бы `xm update`: последняя стабильная в проверенном диапазоне.
-	rel, _, err := update.Choose(ctx, a.s.Releases, update.Verified())
+	rel, _, err := update.Choose(ctx, a.s.Releases)
 	if err != nil {
 		return InstallResult{}, err
 	}

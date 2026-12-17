@@ -30,26 +30,40 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// Выбор: latest в диапазоне — он; новее верхней границы — релиз границы по тегу; старше нижней — ошибка.
+// Выбор (ADR-0055): latest закреплён — он; новее старшей закреплённой или между закреплёнными —
+// старшая закреплённая не новее latest по тегу; старше младшей — ошибка.
 func TestChoose(t *testing.T) {
-	rg := Range{Min: "26.10.21", Max: "26.11.9"}
 	cases := map[string]struct {
 		latest, target string
 		tags           int
 	}{
-		"в диапазоне":     {"26.10.31", "26.10.31", 0},
-		"верхняя граница": {"26.11.9", "26.11.9", 0},
-		"новее диапазона": {"26.12.1", "26.11.9", 1},
+		"закреплён":            {"26.10.31", "26.10.31", 0},
+		"старший закреплённый": {"26.11.9", "26.11.9", 0},
+		"между закреплёнными":  {"26.11.1", "26.10.31", 1},
+		"новее закреплённых":   {"26.12.1", "26.11.9", 1},
 	}
 	for name, c := range cases {
 		l := &lookup{latest: c.latest}
-		target, latest, err := Choose(ctx(t), l, rg)
+		target, latest, err := Choose(ctx(t), l)
 		if err != nil || target.Version() != c.target || latest.Version() != c.latest || len(l.tags) != c.tags {
 			t.Errorf("%s: %v %v %v теги %v", name, target, latest, err, l.tags)
 		}
 	}
-	if _, _, err := Choose(ctx(t), &lookup{latest: "26.9.9"}, rg); !errors.Is(err, ErrBelowRange) {
+	if _, _, err := Choose(ctx(t), &lookup{latest: "26.9.9"}); !errors.Is(err, ErrBelowRange) {
 		t.Fatalf("старше диапазона: %v", err)
+	}
+}
+
+// Диапазон — границы списка закреплённых; суммы — 64 hex.
+func TestPinnedList(t *testing.T) {
+	rg := Verified()
+	for v, s := range pinned() {
+		if !Pinned(v) || !rg.Contains(v) || len(s) != 64 || !hexRe.MatchString(s) {
+			t.Errorf("%s: %q", v, s)
+		}
+	}
+	if !Pinned(rg.Min) || !Pinned(rg.Max) || Pinned("26.11.1") {
+		t.Fatalf("диапазон %+v не из списка", rg)
 	}
 }
 
@@ -62,16 +76,16 @@ func TestVerifiedRangeIsOrdered(t *testing.T) {
 
 func TestTagRequestsExactRelease(t *testing.T) {
 	f, g := env(t)
-	f.Serve(tagURL+"v26.10.31", releaseJSON("v26.10.31", false, "sha256:00"))
+	f.Serve(tagURL+"v26.10.31", releaseJSON("v26.10.31", false))
 	r, err := g.Tag(ctx(t), "26.10.31")
 	if err != nil || r.Tag != "v26.10.31" {
 		t.Fatalf("%v %v", r, err)
 	}
-	f.Serve(tagURL+"v26.10.21", releaseJSON("v26.10.31", false, "sha256:00"))
+	f.Serve(tagURL+"v26.10.21", releaseJSON("v26.10.31", false))
 	if _, err := g.Tag(ctx(t), "26.10.21"); err == nil {
 		t.Fatal("другой тег в ответе принят")
 	}
-	f.Serve(tagURL+"v26.9.9", releaseJSON("v26.9.9", true, "sha256:00"))
+	f.Serve(tagURL+"v26.9.9", releaseJSON("v26.9.9", true))
 	if _, err := g.Tag(ctx(t), "26.9.9"); err == nil {
 		t.Fatal("предварительный релиз принят")
 	}

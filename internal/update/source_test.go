@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,27 +20,23 @@ const (
 	tag      = "v26.11.9"
 	zipURL   = downloadURL + tag + "/Xray-linux-64.zip"
 	assetURL = "https://" + hostAssets + "/github-production-release-asset/fake-zip"
-	dgstURL  = zipURL + ".dgst"
 )
 
 // archive — фиктивный архив: содержимое не предмет проверки, только суммы.
 var archive = []byte("PK\x03\x04 фиктивный архив релиза")
 
-func sums(data []byte) (string, string) {
-	a, b := sha256.Sum256(data), sha512.Sum512(data)
-	return hex.EncodeToString(a[:]), hex.EncodeToString(b[:])
+func sum(data []byte) string {
+	a := sha256.Sum256(data)
+	return hex.EncodeToString(a[:])
 }
 
-func dgstFor(data []byte) []byte {
-	s256, s512 := sums(data)
-	return fmt.Appendf(nil, "MD5= 00\nSHA1= 00\nSHA2-256= %s\nSHA2-512= %s\n", s256, s512)
-}
-
-func releaseJSON(tag string, pre bool, digest string) []byte {
+func releaseJSON(tag string, pre bool) []byte {
 	return fmt.Appendf(nil, `{"tag_name":%q,"prerelease":%v,"draft":false,"assets":[
-		{"name":"Xray-linux-64.zip","digest":%q},
-		{"name":"Xray-linux-64.zip.dgst","digest":"sha256:00"}]}`, tag, pre, digest)
+		{"name":"Xray-linux-64.zip"}]}`, tag, pre)
 }
+
+// pin закрепляет сумму данных за версией tag: настоящий список — суммы настоящих архивов.
+func pin(g *GitHub, data []byte) { g.pins = map[string]string{"26.11.9": sum(data)} }
 
 // env — поддельная машина с каталогом /var/lib и релизом, который отвечает как GitHub:
 // архив — перенаправлением на узел раздачи файлов.
@@ -52,12 +47,12 @@ func env(t *testing.T) (*platform.Fake, *GitHub) {
 		t.Fatal(err)
 	}
 	f := platform.NewFake(root, time.Time{})
-	s256, _ := sums(archive)
-	f.Serve(latestURL, releaseJSON(tag, false, "sha256:"+s256))
-	f.Serve(dgstURL, dgstFor(archive))
+	f.Serve(latestURL, releaseJSON(tag, false))
 	f.Redirect(zipURL, assetURL)
 	f.Serve(assetURL, archive)
-	return f, NewGitHub(f, "")
+	g := NewGitHub(f, "")
+	pin(g, archive)
+	return f, g
 }
 
 func ctx(t *testing.T) context.Context {
@@ -87,9 +82,8 @@ func TestFetchVerifiesAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s256, s512 := sums(archive)
-	if !bytes.Equal(a.Data, archive) || a.Digests != (Digests{s256, s512}) {
-		t.Fatalf("архив %q, суммы %+v", a.Data, a.Digests)
+	if !bytes.Equal(a.Data, archive) {
+		t.Fatalf("архив %q", a.Data)
 	}
 	fi, err := os.Stat(f.Path(cached))
 	if err != nil || fi.Mode().Perm() != 0o600 {
@@ -134,43 +128,24 @@ func TestFetchVerifiesAndCaches(t *testing.T) {
 
 // Испорченный вход отвергается до того, как архив попадает в кэш.
 func TestFetchRejects(t *testing.T) {
-	s256, s512 := sums(archive)
 	cases := []struct {
 		name  string
-		setup func(f *platform.Fake)
+		setup func(f *platform.Fake, g *GitHub)
 		want  error
 	}{
-		{"испорченный архив", func(f *platform.Fake) { f.Serve(assetURL, append([]byte("x"), archive...)) }, ErrIntegrity},
-		{"неверная SHA2-512", func(f *platform.Fake) {
-			f.Serve(dgstURL, fmt.Appendf(nil, "SHA2-256= %s\nSHA2-512= %s\n", s256, strings.Repeat("0", 128)))
-		}, ErrIntegrity},
-		{"неверная SHA2-256", func(f *platform.Fake) {
-			f.Serve(dgstURL, fmt.Appendf(nil, "SHA2-256= %s\nSHA2-512= %s\n", strings.Repeat("0", 64), s512))
-		}, ErrIntegrity},
-		{"нет SHA2-512", func(f *platform.Fake) { f.Serve(dgstURL, fmt.Appendf(nil, "SHA2-256= %s\n", s256)) }, ErrIntegrity},
-		{"повтор ключа", func(f *platform.Fake) {
-			f.Serve(dgstURL, fmt.Appendf(nil, "SHA2-256= %s\nSHA2-512= %s\nSHA2-512= %s\n", s256, s512, s512))
-		}, ErrIntegrity},
-		{"короткая сумма", func(f *platform.Fake) {
-			f.Serve(dgstURL, fmt.Appendf(nil, "SHA2-256= %s\nSHA2-512= %s\n", s256[:10], s512))
-		}, ErrIntegrity},
-		{"хэш API не совпал с .dgst", func(f *platform.Fake) {
-			f.Serve(latestURL, releaseJSON(tag, false, "sha256:"+strings.Repeat("0", 64)))
-		}, ErrIntegrity},
-		{"API без хэша", func(f *platform.Fake) { f.Serve(latestURL, releaseJSON(tag, false, "")) }, ErrIntegrity},
-		{"перенаправление на чужой узел", func(f *platform.Fake) { f.Redirect(zipURL, "https://evil.test/x.zip") }, platform.ErrURL},
-		{"архив больше предела", func(f *platform.Fake) {
+		{"испорченный архив", func(f *platform.Fake, _ *GitHub) { f.Serve(assetURL, append([]byte("x"), archive...)) }, ErrIntegrity},
+		{"версия не закреплена", func(_ *platform.Fake, g *GitHub) { g.pins = map[string]string{"26.10.31": sum(archive)} }, ErrNotPinned},
+		{"перенаправление на чужой узел", func(f *platform.Fake, _ *GitHub) { f.Redirect(zipURL, "https://evil.test/x.zip") }, platform.ErrURL},
+		{"архив больше предела", func(f *platform.Fake, g *GitHub) {
 			big := make([]byte, maxArchive+1)
-			f.Serve(dgstURL, dgstFor(big))
-			b256, _ := sums(big)
-			f.Serve(latestURL, releaseJSON(tag, false, "sha256:"+b256))
+			pin(g, big)
 			f.Serve(assetURL, big)
 		}, platform.ErrTooLarge},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f, g := env(t)
-			c.setup(f)
+			c.setup(f, g)
 			_, err := g.Fetch(ctx(t), latest(t, g), ArchAMD64)
 			if !errors.Is(err, c.want) {
 				t.Fatalf("ошибка %v, нужна %v", err, c.want)
@@ -189,9 +164,7 @@ func TestFetchRealSizeArchive(t *testing.T) {
 	f, g := env(t)
 	big := make([]byte, v26_11_9)
 	copy(big, archive)
-	b256, _ := sums(big)
-	f.Serve(latestURL, releaseJSON(tag, false, "sha256:"+b256))
-	f.Serve(dgstURL, dgstFor(big))
+	pin(g, big)
 	f.Serve(assetURL, big)
 	r := latest(t, g)
 	for _, step := range []string{"загрузка", "кэш"} {
@@ -220,10 +193,10 @@ func TestFetchRejectsInput(t *testing.T) {
 
 func TestLatestRejects(t *testing.T) {
 	cases := map[string][]byte{
-		"предварительный": releaseJSON(tag, true, ""),
+		"предварительный": releaseJSON(tag, true),
 		"черновик":        []byte(`{"tag_name":"v26.11.9","draft":true}`),
-		"тег не vX.Y.Z":   releaseJSON("v26.11.9-rc1", false, ""),
-		"тег с путём":     releaseJSON("../v1.2.3", false, ""),
+		"тег не vX.Y.Z":   releaseJSON("v26.11.9-rc1", false),
+		"тег с путём":     releaseJSON("../v1.2.3", false),
 		"не JSON":         []byte("<html>"),
 	}
 	for name, body := range cases {
@@ -242,6 +215,7 @@ func TestTokenOnlyForAPI(t *testing.T) {
 	f, _ := env(t)
 	// Длинный, с точками и дефисом — как токен установки приложения GitHub в формате JWT.
 	g := NewGitHub(f, "xm_fake_github_token_1."+strings.Repeat("a", 500)+".b-c")
+	pin(g, archive)
 	r := latest(t, g)
 	if _, err := g.Fetch(ctx(t), r, ArchAMD64); err != nil {
 		t.Fatal(err)
@@ -256,8 +230,8 @@ func TestTokenOnlyForAPI(t *testing.T) {
 			t.Errorf("%s: токен %v, нужен %v", c.Path, c.Auth, want)
 		}
 	}
-	if gets != 3 {
-		t.Errorf("загрузок %d, нужно 3: API, .dgst, архив", gets)
+	if gets != 2 {
+		t.Errorf("загрузок %d, нужно 2: API, архив", gets)
 	}
 }
 
