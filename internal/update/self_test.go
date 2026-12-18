@@ -6,9 +6,11 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +46,12 @@ func selfEnv(t *testing.T, sums string, sign ...func([]byte) []byte) (*platform.
 	if sig != nil {
 		f.Serve(base+selfSig, sig)
 	}
-	return f, NewSelf(f, "", base64.StdEncoding.EncodeToString(der))
+	return f, NewSelf(f, "", pemKey(der))
+}
+
+// pemKey — открытый ключ в виде PEM «PUBLIC KEY», как ReleaseKey.
+func pemKey(der []byte) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 }
 
 // Подпись не подтверждена — ErrSignature до сверки сумм, файл не выложен (ADR-0055).
@@ -66,8 +73,17 @@ func TestSelfStageRejectsSignature(t *testing.T) {
 		"испорчена":         {sign: func(b []byte) []byte { b[0] ^= 1; return b }},
 		"короткая":          {sign: func(b []byte) []byte { return b[:63] }},
 		"ключ не закреплён": {key: func(string) string { return "" }},
-		"чужой ключ":        {key: func(string) string { return base64.StdEncoding.EncodeToString(otherDER) }},
-		"не base64":         {key: func(string) string { return "%%%" }},
+		"чужой ключ":        {key: func(string) string { return pemKey(otherDER) }},
+		"не PEM":            {key: func(string) string { return "%%%" }},
+		"base64 без PEM":    {key: func(string) string { return base64.StdEncoding.EncodeToString(otherDER) }},
+		"текст до блока":    {key: func(k string) string { return "x\n" + k }},
+		"два блока":         {key: func(k string) string { return k + pemKey(otherDER) }},
+		"другой тип": {key: func(k string) string {
+			return strings.ReplaceAll(k, "PUBLIC KEY", "CERTIFICATE")
+		}},
+		"заголовок блока": {key: func(k string) string {
+			return strings.Replace(k, "-----\n", "-----\nX-A: b\n\n", 1)
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var opts []func([]byte) []byte
@@ -88,13 +104,19 @@ func TestSelfStageRejectsSignature(t *testing.T) {
 	}
 }
 
-// Закреплённый в сборке ключ пуст до части 4 A13 — или разбирается как Ed25519.
-func TestReleaseKeyParses(t *testing.T) {
-	if ReleaseKey == "" {
-		t.Skip("ключ выпусков ещё не закреплён")
-	}
+// Закреплённый ключ — Ed25519 в PEM, и install.sh несёт тот же: иначе один из путей установки
+// отвергнет подписанный релиз (ADR-0055).
+func TestReleaseKeyMatchesInstaller(t *testing.T) {
 	if _, err := parseReleaseKey(ReleaseKey); err != nil {
 		t.Fatal(err)
+	}
+	sh, err := os.ReadFile("../../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "\n  local release_key=$'" + strings.ReplaceAll(ReleaseKey, "\n", `\n`) + "'\n"
+	if !strings.Contains(string(sh), line) {
+		t.Fatal("ключ в install.sh не совпадает с update.ReleaseKey")
 	}
 }
 

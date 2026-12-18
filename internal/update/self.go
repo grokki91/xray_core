@@ -6,9 +6,9 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"regexp"
@@ -33,24 +33,26 @@ const (
 	libDir   = "/usr/local/lib/xm"
 )
 
-// ReleaseKey — открытый ключ Ed25519 выпусков xm (ADR-0055): base64 SubjectPublicKeyInfo, тело
-// PEM «PUBLIC KEY» без заголовков; тот же — в install.sh. Пусто — ключ не закреплён, любая
-// установка релиза — отказ (задача A13, часть 4).
-const ReleaseKey = ""
+// ReleaseKey — открытый ключ Ed25519 выпусков xm (ADR-0055): PEM «PUBLIC KEY» с
+// SubjectPublicKeyInfo; тот же — в install.sh (TestReleaseKeyMatchesInstaller). Закрытый ключ —
+// только у владельца, офлайн; смена ключа — новая сборка xm и install.sh.
+const ReleaseKey = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEACv92al+TQPrvfb6yPtp1yyYBC3sKxvkVnF8dWREbEo0=\n-----END PUBLIC KEY-----\n"
 
 // ErrSignature — подпись SHA256SUMS не проверена: нет файла, неверна или ключ не закреплён.
 var ErrSignature = errors.New("подпись выпуска xm не подтверждена")
 
-// parseReleaseKey разбирает ReleaseKey; пусто или не Ed25519 — ErrSignature.
-func parseReleaseKey(b64 string) (ed25519.PublicKey, error) {
-	if b64 == "" {
+// parseReleaseKey разбирает ReleaseKey; пусто, не один блок PEM «PUBLIC KEY» или не Ed25519 —
+// ErrSignature.
+func parseReleaseKey(s string) (ed25519.PublicKey, error) {
+	if s == "" {
 		return nil, fmt.Errorf("%w: ключ выпусков не закреплён в этой сборке", ErrSignature)
 	}
-	der, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return nil, fmt.Errorf("%w: ключ выпусков не base64", ErrSignature)
+	b, rest := pem.Decode([]byte(s))
+	if !strings.HasPrefix(s, "-----BEGIN ") || b == nil || b.Type != "PUBLIC KEY" || len(b.Headers) != 0 ||
+		len(bytes.TrimSpace(rest)) != 0 {
+		return nil, fmt.Errorf("%w: ключ выпусков не PEM «PUBLIC KEY»", ErrSignature)
 	}
-	k, err := x509.ParsePKIXPublicKey(der)
+	k, err := x509.ParsePKIXPublicKey(b.Bytes)
 	pub, ok := k.(ed25519.PublicKey)
 	if err != nil || !ok {
 		return nil, fmt.Errorf("%w: ключ выпусков не Ed25519", ErrSignature)

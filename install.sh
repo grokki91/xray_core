@@ -11,8 +11,8 @@ set -euo pipefail
 xm_bootstrap() {
   local repo=grokki91/xray_core asset=xm-linux-amd64 target=/usr/local/bin/xm
   local version=${XM_VERSION:-} base work
-  # Открытый ключ Ed25519 выпусков xm — base64 тела PEM «PUBLIC KEY»; тот же — update.ReleaseKey.
-  local release_key=''
+  # Открытый ключ Ed25519 выпусков xm — PEM «PUBLIC KEY» (ADR-0055); тот же — update.ReleaseKey.
+  local release_key=$'-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEACv92al+TQPrvfb6yPtp1yyYBC3sKxvkVnF8dWREbEo0=\n-----END PUBLIC KEY-----\n'
 
   [[ $(id -u) == 0 ]] || { echo "install.sh: нужен root (запустите через sudo)" >&2; return 3; }
   [[ $(uname -m) == x86_64 ]] || { echo "install.sh: поддерживается только linux/amd64, а здесь $(uname -m)" >&2; return 3; }
@@ -41,7 +41,7 @@ xm_bootstrap() {
   curl -fsSL --proto '=https' --tlsv1.2 -o "$work/SHA256SUMS.sig" "$base/SHA256SUMS.sig" ||
     { echo "install.sh: в релизе $version нет подписи SHA256SUMS.sig — установка отменена" >&2; return 1; }
 
-  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$release_key" >"$work/key.pem"
+  printf '%s' "$release_key" >"$work/key.pem"
   if ! openssl pkeyutl -verify -pubin -inkey "$work/key.pem" -rawin -in "$work/SHA256SUMS" \
     -sigfile "$work/SHA256SUMS.sig" >/dev/null 2>&1; then
     echo "install.sh: подпись SHA256SUMS не подтверждена ключом выпусков — установка отменена" >&2

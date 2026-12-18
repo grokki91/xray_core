@@ -75,9 +75,10 @@ openssl genpkey -algorithm ed25519 -out "$rel/key" 2>/dev/null
 for d in good bad; do
 	openssl pkeyutl -sign -inkey "$rel/key" -rawin -in "$rel/$d/SHA256SUMS" -out "$rel/$d/SHA256SUMS.sig"
 done
-pub=$(openssl pkey -in "$rel/key" -pubout | sed '1d;$d' | tr -d '\n')
-sed "s|^  local release_key=''$|  local release_key='$pub'|" "$root/install.sh" >"$rel/install.sh"
-check "install.sh: тестовый ключ выпусков подставлен" grep -q "release_key='$pub'" "$rel/install.sh"
+pem=$(openssl pkey -in "$rel/key" -pubout)
+keyline="  local release_key=\$'${pem//$'\n'/\\n}\\n'"
+KEYLINE=$keyline awk '/^  local release_key=/ { print ENVIRON["KEYLINE"]; next } { print }' "$root/install.sh" >"$rel/install.sh"
+check "install.sh: тестовый ключ выпусков подставлен" grep -qxF "$keyline" "$rel/install.sh"
 loader() { # loader КАТАЛОГ_РЕЛИЗА ВЫВОД — install.sh с аргументами установки
 	PATH="$rel/bin:$PATH" L4_RELEASE=$1 XM_VERSION=v0.0.0 bash "$rel/install.sh" --address "$addr" --port "$port" >"$2" 2>&1
 }
