@@ -61,7 +61,9 @@ gh attestation verify install.sh --repo grokki91/xray_core
   скачать бинарник, `SHA256SUMS` и `SHA256SUMS.sig` → проверить подпись → сверить SHA-256 → `/usr/local/bin/xm` → `xm install "$@"`. Логика установки — в `xm install`.
 - Тело — в функции, вызов последней строкой; `set -euo pipefail`.
 - Фиксированная версия — переменная `XM_VERSION=vX.Y.Z`; без неё — последний релиз.
-- Ключ — строка `local release_key=` в `install.sh` и `update.ReleaseKey` в Go: одно значение.
+- Ключ — PEM «PUBLIC KEY»: строка `local release_key=$'…'` в `install.sh` и `update.ReleaseKey` в
+  Go — одно значение (`TestReleaseKeyMatchesInstaller`). Голое тело base64 в переменной с `key`
+  в имени gitleaks принимает за секрет.
 - Тест — `tests/test-install.sh`: подменяет `curl`, `id`, `uname`, `install` через `PATH`, ключ —
   созданный в тесте в копии скрипта; второго
   пути загрузки в `install.sh` нет. Новая проверка загрузчика — новый сценарий там же.

@@ -44,9 +44,12 @@ chmod +x "$bin"/*
 # Ключ выпусков теста и копия install.sh с ним; sign — подписать текущий SHA256SUMS.
 openssl genpkey -algorithm ed25519 -out "$work/key" 2>/dev/null
 openssl genpkey -algorithm ed25519 -out "$work/other" 2>/dev/null
-pub=$(openssl pkey -in "$work/key" -pubout | sed '1d;$d' | tr -d '\n')
-sed "s|^  local release_key=''$|  local release_key='$pub'|" install.sh >"$work/install.sh"
-grep -q "release_key='$pub'" "$work/install.sh" || { echo "ключ не подставлен в копию install.sh"; exit 1; }
+# keyed СТРОКА ВЫВОД — копия install.sh, где строка ключа заменена на СТРОКУ.
+keyed() { KEYLINE=$1 awk '/^  local release_key=/ { print ENVIRON["KEYLINE"]; next } { print }' install.sh >"$2"; }
+pem=$(openssl pkey -in "$work/key" -pubout)
+keyline="  local release_key=\$'${pem//$'\n'/\\n}\\n'"
+keyed "$keyline" "$work/install.sh"
+grep -qxF "$keyline" "$work/install.sh" || { echo "ключ не подставлен в копию install.sh"; exit 1; }
 sign() { openssl pkeyutl -sign -inkey "${1:-$work/key}" -rawin -in "$rel/SHA256SUMS" -out "$rel/SHA256SUMS.sig"; }
 
 printf 'фиктивный бинарник xm\n' >"$rel/xm-linux-amd64"
@@ -100,7 +103,8 @@ rm "$rel/SHA256SUMS.sig"
 run
 if ((code != 0)) && ! installed && grep -q 'нет подписи' "$work/out"; then ok "нет подписи — отказ"; else no "нет подписи: код $code"; fi
 sign
-SCRIPT=./install.sh run
+keyed "  local release_key=''" "$work/nokey.sh"
+SCRIPT=$work/nokey.sh run
 if ((code != 0)) && ! grep -q curl "$work/log" && grep -q 'не закреплён' "$work/out"; then ok "ключ не закреплён — отказ без загрузки"; else no "ключ не закреплён: код $code"; fi
 
 # ─── Фиксированная версия
