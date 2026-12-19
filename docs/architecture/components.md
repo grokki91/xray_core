@@ -530,6 +530,8 @@ type Vantage interface { // точка наблюдения: сейчас local;
     Collect(ctx context.Context, sel Selector) ([]Observation, error)
 }
 // позже: Engine.History(limit) и Engine.Import(obs) — наблюдения другой точки, тот же формат
+
+func FieldCommands(st store.State) ([]FieldCommand, error) // строки curl точки client для xm field (ADR-0056)
 ```
 
 - Измерения проверка получает через конструктор — интерфейсы потребителя, объявленные в `diag`;
