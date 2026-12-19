@@ -49,6 +49,7 @@ type App interface {
 	RotateKeys(ctx context.Context) error
 	Logs(ctx context.Context, o app.LogsOptions, w io.Writer) error
 	Diagnose(ctx context.Context, o app.DiagOptions) (contract.Envelope, error)
+	Field(ctx context.Context) ([]app.FieldCommand, error)
 }
 
 // Env — то, что получает команда: потоки вывода, версия сборки, часы и прикладной слой. Ctx
@@ -108,6 +109,8 @@ func commands() []command {
 			flags: rotateFlags, run: runRotateKeys},
 		{name: "diag", usage: "xm diag [--only <категория>] [--export <файл>] [--json]",
 			summary: "диагностика с самого сервера; проблемы — код 4", json: true, flags: diagFlags, run: runDiag},
+		{name: "field", usage: "xm field", summary: "строки curl для замера из сети клиента",
+			run: runField},
 		{name: "logs", usage: "xm logs [-f] [--since <время>]", summary: "журнал Xray и xm без данных установки",
 			flags: logsFlags, run: runLogs},
 		{name: "version", usage: "xm version [--json]", summary: "версия xm", json: true, run: runVersion},

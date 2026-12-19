@@ -43,7 +43,11 @@ type fakeApp struct {
 	// диагностика
 	diag     contract.DiagReport
 	diagOpts app.DiagOptions
+	// полевой замер
+	field []app.FieldCommand
 }
+
+func (f *fakeApp) Field(context.Context) ([]app.FieldCommand, error) { return f.field, f.err }
 
 func (f *fakeApp) Diagnose(_ context.Context, o app.DiagOptions) (contract.Envelope, error) {
 	f.diagOpts = o
