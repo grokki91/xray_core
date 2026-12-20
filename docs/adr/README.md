@@ -71,3 +71,4 @@
 | [0053](0053-own-server-addresses-and-cgnat-blocked.md) | Собственные адреса сервера и CGNAT в запрете назначений | Принято |
 | [0054](0054-short-id-per-profile.md) | `shortId` на профиль | Принято |
 | [0055](0055-signed-releases-and-pinned-xray.md) | Подпись выпусков `xm` и закреплённые суммы Xray | Принято |
+| [0056](0056-field-measurement-from-client-network.md) | Полевой замер из сети клиента — строки `curl` от `xm field` | Принято |
