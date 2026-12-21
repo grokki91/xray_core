@@ -72,3 +72,4 @@
 | [0054](0054-short-id-per-profile.md) | `shortId` на профиль | Принято |
 | [0055](0055-signed-releases-and-pinned-xray.md) | Подпись выпусков `xm` и закреплённые суммы Xray | Принято |
 | [0056](0056-field-measurement-from-client-network.md) | Полевой замер из сети клиента — строки `curl` от `xm field` | Принято |
+| [0057](0057-stop-signals-cancel-command.md) | `SIGTERM` и `SIGHUP` отменяют команду, как Ctrl-C | Принято |

@@ -130,7 +130,8 @@ type Platform interface {
 - `Users.Effective()` — эффективные uid и gid процесса `xm`; у подделки root, пока тест не назначил
   другого (`SetEffective`).
 - Фаза 1 — `Exec`, `FS`, `Clock`; фаза 2 — `Net.Get`, `xray` по версии, `Remove`, `Symlink`, `Readlink`, `Users`, `Systemd`; A4 — `ReadDir`;
-  фаза 4 — `Net.Addrs`, `Net.TLSProbe`, `ss`, `ufw`, `iptables`, `ip6tables`; фаза 5 — `Net.ListeningFamilies`, `Net.Connect`, `Net.DefaultRoutes`, `FS.Usage`, `timedatectl`; фаза 6 — `Net.Listen`.
+  фаза 4 — `Net.Addrs`, `Net.TLSProbe`, `ss`, `ufw`, `iptables`, `ip6tables`; фаза 5 — `Net.ListeningFamilies`, `Net.Connect`, `Net.DefaultRoutes`, `FS.Usage`, `timedatectl`; фаза 6 — `Net.Listen`; A14 — `StopSignals`.
+- `StopSignals()` — `os.Interrupt`, `SIGTERM`, `SIGHUP`: по ним `cmd/xm` отменяет контекст команды ([ADR-0057](../adr/0057-stop-signals-cancel-command.md)); `syscall` вне `platform` не нужен.
 - `FS.Usage(путь)` — `DiskUsage{Avail, Total}` по `statfs` в байтах (`Avail` — без резерва root); правила путей и ссылок — как у `ReadFile`; подделка — `SetUsage`, не заданный путь — `ErrNotFound`. Программа `timedatectl` — в закрытом списке (`server`: только `show --property=NTPSynchronized --value`).
 
 ### store
@@ -734,8 +735,9 @@ type App interface {
   но набором без самопроверки: не прошёл — `ErrRollbackFailed`. Самопроверка — только в контроле
   изменения ([ADR-0033](../adr/0033-selftest-only-in-change-control.md)); `xm status` и вердикт в `xm install` её не запускают. Движок собирается в `app` из менеджеров, порт —
   из состояния ([ADR-0030](../adr/0030-diag-checks-in-package.md)).
-  Ошибки: `ErrRolledBack` (код 1) и `ErrRollbackFailed` (код 5). `Recover` откатывает незавершённую
-  транзакцию при следующем запуске.
+  Ошибки: `ErrRolledBack` (код 1) и `ErrRollbackFailed` (код 5). Отмена контекста (Ctrl-C, `SIGTERM`, `SIGHUP` —
+  [ADR-0057](../adr/0057-stop-signals-cancel-command.md)) откатывает транзакцию сразу; `Recover` откатывает незавершённую
+  транзакцию убитого процесса при следующем запуске.
 - Сценарии фазы 2 ([ADR-0025](../adr/0025-stopped-service-and-install-scenario.md)): `Install` —
   проверка ввода, предусловия, загрузка и сверка релиза, `core.Stage`, ключи, транзакция; `Service` —
   `start`, `stop`, `restart` под блокировкой, после отката незавершённой транзакции, с контролем, но не

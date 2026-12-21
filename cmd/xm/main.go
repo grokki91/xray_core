@@ -48,12 +48,18 @@ func (g registry) Register(kind, value string) { g.r.Register(redact.Kind(kind),
 func (g registry) JSON(v any) (any, error) { return g.r.JSON(v) }
 
 func main() {
-	// Ctrl-C отменяет команду, но не откат транзакции: он идёт под собственным сроком. Убитый
-	// процесс оставляет журнал, и следующий запуск откатит транзакцию (ADR-0005).
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signalContext()
 	code := run(ctx)
 	stop()
 	os.Exit(code)
+}
+
+// signalContext — контекст команды: Ctrl-C, SIGTERM и SIGHUP (обрыв SSH) отменяют команду, но не
+// откат транзакции — он идёт под собственным сроком (A14). Повторный сигнал процесс не убивает,
+// пока контекст не остановлен. SIGKILL перехватить нельзя: журнал остаётся, и следующий запуск
+// откатит транзакцию (ADR-0005).
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), platform.StopSignals()...)
 }
 
 func run(ctx context.Context) int {
