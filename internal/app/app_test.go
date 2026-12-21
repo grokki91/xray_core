@@ -81,6 +81,8 @@ type sys struct {
 
 	active             bool
 	failVerb           string // глагол systemctl, который отказывает
+	cancelVerb         string // глагол systemctl, на котором отменяется контекст команды (сигнал, A14)
+	cancel             context.CancelFunc
 	listenPort         int    // порт, который «слушает» поддельный хост после запуска; ноль — port
 	testExit           int    // код `xray run -test` до перезапуска службы
 	controlExits       []int  // коды `run -test` после перезапуска (набор control), по одному на запуск; пусто — 0
@@ -176,6 +178,10 @@ func build(t *testing.T, installed bool) *sys {
 	f.ServeStatus(selftestURL, 204, nil)
 	f.Handle("systemctl", func(c platform.Command) (platform.Result, error) {
 		verb := c.Args[2]
+		if verb == s.cancelVerb {
+			s.cancelVerb = ""
+			s.cancel() // глагол выполняется, отмена видна следующим шагам
+		}
 		if verb == "is-system-running" {
 			return platform.Result{Stdout: []byte("running\n")}, nil
 		}
@@ -411,6 +417,26 @@ func TestApplySelftestFailureRollsBack(t *testing.T) {
 				t.Fatalf("после отката система не совпала с исходной:\n%+v\n%+v", before, after)
 			}
 		})
+	}
+}
+
+// A14: сигнал посреди транзакции отменяет контекст команды — откат идёт сразу, под своим
+// сроком, и система возвращается к исходной; журнал транзакции снят.
+func TestApplyCancelRollsBack(t *testing.T) {
+	s := newSys(t)
+	before := s.snap(t)
+	c, cancel := context.WithCancel(ctx(t))
+	defer cancel()
+	s.cancelVerb, s.cancel = "restart", cancel
+	err := s.app.Apply(c, Change{Reason: "install", State: stateOf("phone"), Unit: unit1})
+	if !errors.Is(err, ErrRolledBack) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, нужны ErrRolledBack и context.Canceled", err)
+	}
+	if after := s.snap(t); !after.equal(before) {
+		t.Fatalf("после отката система не совпала с исходной:\n%+v\n%+v", before, after)
+	}
+	if _, ok, err := s.app.s.Store.ReadTx(); err != nil || ok {
+		t.Fatalf("журнал транзакции после отката: есть %v, ошибка %v", ok, err)
 	}
 }
 
